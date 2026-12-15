@@ -72,19 +72,88 @@
                   {% endif %}>
                 <span class="bi {{ 'bi-exclamation-octagon-fill text-danger' if blocking else 'bi-exclamation-triangle-fill text-warning' }}"></span>
             </span>
-            <a href="#" onclick="editAction('{{ button['uuid'] }}'); return false;" type="button" class="btn btn-light flex-grow-1 text-start text-wrap text-break {{ rail }} {% if issues %}border {{ 'border-danger' if blocking else 'border-warning' }}{% endif %} {% if button.get('disabled', False) %}text-muted text-decoration-line-through{% endif %}" style="{{ button['style'] }} {% if button.get('disabled', False) %}background-color: #e9ecef;{% endif %}">{{ button['label'] }}</a>
+            <a href="#" onclick="editAction('{{ button['uuid'] }}'); return false;" type="button"
+               aria-label="{{ button['label'] }}"
+               class="btn btn-light step-card flex-grow-1 text-start text-wrap text-break {{ rail }} {% if issues %}border {{ 'border-danger' if blocking else 'border-warning' }}{% endif %} {% if button.get('disabled', False) %}is-disabled text-muted text-decoration-line-through{% endif %}"
+               style="{% if button['style'] %}{{ button['style'] }}; {% endif %}{% if button.get('disabled', False) %}background-color: #e9ecef;{% endif %}">
+                {% set kind = button.get('kind', 'action') %}
+                {% if kind == 'control' %}
+                    <span class="step-head">
+                        <span class="step-keyword">{{ button['operation'] }}</span>
+                    </span>
+                    {% if button['statement'] != '' %}
+                        <span class="step-expr">{{ button['statement'] }}</span>
+                    {% endif %}
+                {% elif kind == 'variable' %}
+                    <span class="step-head">
+                        <span class="step-instrument step-instrument-meta">{{ button['instrument_display'] }}</span>
+                        <span class="step-operation step-var-name">{{ button['operation'] }}</span>
+                    </span>
+                    <span class="step-assign-eq" aria-hidden="true">=</span>
+                    <span class="step-expr">{{ button['statement'] }}</span>
+                {% elif kind == 'utility' %}
+                    <span class="step-head">
+                        <span class="step-instrument step-instrument-meta">{{ button['instrument_display'] }}</span>
+                        {% if button.get('batch_action') %}
+                            <span class="step-badge step-badge-batch" title="Runs once per batch">batch</span>
+                        {% endif %}
+                    </span>
+                    {% if button['instrument'] == 'wait' %}
+                        <span class="step-expr{% if button['statement'].startswith('#') %} step-expr-var{% endif %}">{{ button['statement'] }}</span>
+                        {% if button['statement'] and not button['statement'].startswith('#') %}
+                            <span class="step-unit">s</span>
+                        {% endif %}
+                    {% elif button['instrument'] == 'comment' %}
+                        <span class="step-note">{{ button['statement'] }}</span>
+                    {% else %}
+                        <span class="step-text">{{ button['statement'] }}</span>
+                    {% endif %}
+                    {% if button.get('return_target') %}
+                        <span class="step-return" title="Saves result as {{ button['return_target'] }}">
+                            <span class="step-return-arrow" aria-hidden="true">&rarr;</span>
+                            <span class="step-return-name">{{ button['return_target'] }}</span>
+                        </span>
+                    {% endif %}
+                {% else %}
+                    <span class="step-head">
+                        <span class="step-instrument step-instrument-{{ button.get('instrument_kind', 'deck') }}">{{ button['instrument_display'] }}</span>
+                        <span class="step-operation">{{ button['operation'] }}</span>
+                        {% if button.get('batch_action') %}
+                            <span class="step-badge step-badge-batch" title="Runs once per batch">batch</span>
+                        {% endif %}
+                    </span>
+                    {% if button.get('params') %}
+                        <span class="step-params">
+                            {% for p in button['params'] %}
+                                <span class="step-param step-param-{{ p['kind'] }}">
+                                    <span class="step-param-key">{{ p['name'] }}</span><span class="step-param-sep">:</span>
+                                    <span class="step-param-val">{{ p['value'] }}</span>
+                                </span>
+                            {% endfor %}
+                        </span>
+                    {% elif button.get('raw_args') %}
+                        <span class="step-expr">{{ button['raw_args'] }}</span>
+                    {% endif %}
+                    {% if button.get('return_target') %}
+                        <span class="step-return" title="Saves result as {{ button['return_target'] }}">
+                            <span class="step-return-arrow" aria-hidden="true">&rarr;</span>
+                            <span class="step-return-name">{{ button['return_target'] }}</span>
+                        </span>
+                    {% endif %}
+                {% endif %}
+            </a>
             {% if not button["instrument"] in ["if","while","repeat"] %}
-                <button onclick="toggleCommentAction('{{ button['uuid'] }}')" type="button" class="btn btn-light" title="Toggle Execution">
+                <button onclick="toggleCommentAction('{{ button['uuid'] }}')" type="button" class="btn btn-light step-row-btn" title="Toggle Execution">
                     {% if button.get('disabled', False) %}
                         <span class="bi bi-eye-slash text-muted"></span>
                     {% else %}
                         <span class="bi bi-eye"></span>
                     {% endif %}
                 </button>
-                <button onclick="duplicateAction('{{ button['id'] }}')" type="button" class="btn btn-light"><span class="bi bi-copy"></span></button>
+                <button onclick="duplicateAction('{{ button['id'] }}')" type="button" class="btn btn-light step-row-btn" title="Duplicate Step"><span class="bi bi-copy"></span></button>
 
             {% endif %}
-                <button onclick="deleteAction('{{ button['id'] }}')" type="button" class="btn btn-light">
+                <button onclick="deleteAction('{{ button['id'] }}')" type="button" class="btn btn-light step-row-btn" title="Delete Step">
                     <span class="bi bi-trash"></span>
                 </button>
         </li>

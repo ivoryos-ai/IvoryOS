@@ -203,6 +203,112 @@ def test_create_action_button_formats_variables_returns_and_missing_outputs():
     assert buttons[1]["style"] == "background-color: khaki"
 
 
+def test_create_action_button_exposes_structured_parts_for_canvas():
+    script = Script(author="tester")
+    script.script_dict["script"] = [
+        {
+            "id": 1,
+            "uuid": 10,
+            "instrument": "deck.sdl",
+            "action": "dose_solid",
+            "args": {"amount_in_mg": "#amount_mg", "solid_name": "acetaminophen"},
+            "arg_types": {"amount_in_mg": "float", "solid_name": "str"},
+            "arg_order": ["amount_in_mg", "solid_name"],
+            "return": "mass",
+            "batch_action": True,
+        },
+        {
+            "id": 2,
+            "uuid": 11,
+            "instrument": "deck.pump",
+            "action": "dose",
+            "args": {"weight": {"mass": "function_output"}, "other": {"missing": "function_output"}},
+            "arg_types": {"weight": "float", "other": "float"},
+            "arg_order": ["weight", "other"],
+            "return": "",
+        },
+        {
+            "id": 3,
+            "uuid": 12,
+            "instrument": "wait",
+            "action": "wait",
+            "args": {"statement": 5},
+            "arg_types": {"statement": "float"},
+            "return": "",
+        },
+        {
+            "id": 4,
+            "uuid": 13,
+            "instrument": "input",
+            "action": "vial_id",
+            "args": {"statement": "Enter vial"},
+            "arg_types": {"statement": "str"},
+            "return": "vial_id",
+        },
+    ]
+
+    buttons = create_action_button(script)
+
+    assert buttons[0]["kind"] == "action"
+    assert buttons[0]["instrument_display"] == "sdl"
+    assert buttons[0]["operation"] == "dose_solid"
+    assert buttons[0]["return_target"] == "mass"
+    assert buttons[0]["batch_action"] is True
+    assert buttons[0]["params"] == [
+        {"name": "amount_in_mg", "value": "#amount_mg", "kind": "var"},
+        {"name": "solid_name", "value": "acetaminophen", "kind": "literal"},
+    ]
+
+    assert buttons[1]["params"] == [
+        {"name": "weight", "value": "mass", "kind": "output"},
+        {"name": "other", "value": "missing", "kind": "missing"},
+    ]
+    assert buttons[1]["style"] == "background-color: khaki"
+
+    assert buttons[2]["kind"] == "utility"
+    assert buttons[2]["instrument_display"] == "wait"
+    assert buttons[2]["statement"] == "5"
+
+    assert buttons[3]["kind"] == "utility"
+    assert buttons[3]["instrument_display"] == "input"
+    assert buttons[3]["statement"] == "Enter vial"
+    assert buttons[3]["return_target"] == "vial_id"
+
+
+def test_create_action_button_collects_embedded_workflow_outputs():
+    script = Script(author="tester")
+    script.script_dict["script"] = [
+        {
+            "id": 1,
+            "uuid": 20,
+            "instrument": "workflows",
+            "action": "workflow_1",
+            "args": {"temp": 25.0},
+            "arg_types": {"temp": "float"},
+            "return": "",
+            "workflow": [
+                {"instrument": "deck.sdl", "action": "run", "args": {}, "return": "result"},
+                {"instrument": "deck.sdl", "action": "skip", "args": {}, "return": "ignored", "disabled": True},
+                {
+                    "instrument": "workflows",
+                    "action": "inner",
+                    "args": {},
+                    "return": "",
+                    "workflow": [
+                        {"instrument": "deck.sdl", "action": "eval", "args": {}, "return": ["score", ""]},
+                    ],
+                },
+            ],
+        },
+    ]
+
+    buttons = create_action_button(script)
+
+    assert buttons[0]["instrument_display"] == "workflow"
+    assert buttons[0]["operation"] == "workflow_1"
+    assert buttons[0]["return_target"] == "result, score"
+
+
 def _step(step_id, instrument, action, uid, statement=None):
     args = {"statement": statement} if statement is not None else {}
     step = {"id": step_id, "uuid": uid, "instrument": instrument, "action": action, "args": args, "return": ""}

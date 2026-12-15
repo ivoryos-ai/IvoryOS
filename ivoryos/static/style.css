@@ -858,6 +858,266 @@ ul.reorder {
 #list .block-rail-4 { --block-rail: #aa5b4a; }  /* rust */
 #list .block-rail-5 { --block-rail: #a98cb6; }  /* mauve */
 
+/* Design canvas step cards: instrument tag + operation name + inline parameter chips */
+#list ul.reorder li {
+    gap: 0.25rem;
+}
+
+#list .step-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem 0.35rem;
+    min-width: 0;
+    min-height: 2.35rem;
+    padding: 0.38rem 0.65rem;
+    background-color: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 6px;
+    color: #1f2933;
+    line-height: 1.35;
+    transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+#list .step-card:hover {
+    border-color: rgba(56, 116, 129, 0.35);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.07);
+}
+
+#list .step-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-right: 0.15rem;
+    flex-shrink: 0;
+}
+
+#list .step-instrument {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.08rem 0.5rem;
+    border-radius: 4px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.35;
+}
+
+#list .step-instrument-deck {
+    background-color: var(--brand-primary-light);
+    color: var(--brand-primary);
+}
+
+#list .step-instrument-block {
+    background-color: #e6eff2;
+    color: #2c5b66;
+}
+
+#list .step-instrument-workflow {
+    background-color: #ebe7f8;
+    color: #4f4082;
+}
+
+#list .step-instrument-meta {
+    background-color: rgba(0, 0, 0, 0.07);
+    color: #334155;
+}
+
+#list .step-operation {
+    font-weight: 600;
+    font-size: 0.91rem;
+    color: #1f2933;
+}
+
+#list .step-var-name {
+    font-family: var(--bs-font-monospace, monospace);
+    font-size: 0.86rem;
+}
+
+#list .step-keyword {
+    font-weight: 700;
+    font-size: 0.86rem;
+    color: #1f2933;
+    letter-spacing: 0.01em;
+}
+
+#list .step-assign-eq {
+    color: #64748b;
+    font-weight: 600;
+    font-size: 0.86rem;
+}
+
+#list .step-expr {
+    display: inline-block;
+    padding: 0.06rem 0.42rem;
+    border-radius: 4px;
+    background-color: rgba(255, 255, 255, 0.6);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    font-family: var(--bs-font-monospace, monospace);
+    font-size: 0.82rem;
+    color: #1f2933;
+    overflow-wrap: anywhere;
+}
+
+#list .step-expr-var {
+    background-color: rgba(56, 116, 129, 0.1);
+    border-color: rgba(56, 116, 129, 0.28);
+    color: var(--brand-primary);
+    font-weight: 600;
+}
+
+#list .step-unit {
+    font-size: 0.82rem;
+    color: #64748b;
+    margin-left: -0.25rem;
+}
+
+#list .step-text {
+    font-size: 0.88rem;
+    color: #334155;
+}
+
+#list .step-note {
+    font-size: 0.88rem;
+    font-style: italic;
+    color: #475569;
+}
+
+#list .step-badge-batch {
+    padding: 0.05rem 0.35rem;
+    border-radius: 999px;
+    background-color: rgba(91, 45, 130, 0.14);
+    color: #5b2d82;
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+/* Transparent wrapper so parameter chips flow inline with .step-head and only wrap individually when needed */
+#list .step-params {
+    display: contents;
+}
+
+#list .step-param {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.22rem;
+    max-width: 100%;
+    padding: 0.06rem 0.42rem;
+    border-radius: 4px;
+    background-color: rgba(0, 0, 0, 0.035);
+    border: 1px solid rgba(0, 0, 0, 0.075);
+    font-size: 0.81rem;
+    line-height: 1.35;
+}
+
+#list .step-param-key {
+    color: #5c6873;
+    font-weight: 500;
+}
+
+#list .step-param-sep {
+    color: #9aa5b1;
+    margin-left: -0.2rem;
+}
+
+#list .step-param-val {
+    color: #1f2933;
+    font-family: var(--bs-font-monospace, monospace);
+    font-size: 0.79rem;
+    overflow-wrap: anywhere;
+}
+
+/* #variables / run inputs stand out in brand teal */
+#list .step-param-var {
+    background-color: rgba(56, 116, 129, 0.09);
+    border-color: rgba(56, 116, 129, 0.28);
+}
+
+#list .step-param-var .step-param-val {
+    color: var(--brand-primary);
+    font-weight: 600;
+}
+
+/* references to outputs produced by an earlier step */
+#list .step-param-output {
+    background-color: #f6e7f2;
+    border-color: #d69ec8;
+}
+
+#list .step-param-output .step-param-val {
+    color: #7c2466;
+    font-weight: 600;
+}
+
+/* missing / undefined output reference */
+#list .step-param-missing {
+    background-color: rgba(180, 83, 9, 0.12);
+    border-color: rgba(180, 83, 9, 0.35);
+}
+
+#list .step-param-missing .step-param-val {
+    color: #92400e;
+    font-weight: 600;
+}
+
+#list .step-return {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.22rem;
+    padding: 0.06rem 0.48rem;
+    border-radius: 4px;
+    background-color: #f6e7f2;
+    border: 1px solid #d69ec8;
+    color: #7c2466;
+    font-size: 0.8rem;
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+#list .step-return-arrow {
+    opacity: 0.75;
+}
+
+#list .step-return-name {
+    font-family: var(--bs-font-monospace, monospace);
+}
+
+#list .step-card.is-disabled {
+    opacity: 0.68;
+}
+
+#list .step-card.is-disabled .step-instrument,
+#list .step-card.is-disabled .step-param,
+#list .step-card.is-disabled .step-return {
+    background-color: rgba(0, 0, 0, 0.05);
+    border-color: rgba(0, 0, 0, 0.08);
+    color: #6c757d;
+}
+
+#list .step-card.is-disabled .step-operation,
+#list .step-card.is-disabled .step-param-val,
+#list .step-card.is-disabled .step-return-name {
+    color: #6c757d;
+}
+
+#list .step-row-btn {
+    padding: 0.38rem 0.52rem;
+    border: 1px solid rgba(0, 0, 0, 0.07);
+    border-radius: 6px;
+    background-color: rgba(255, 255, 255, 0.85);
+    color: #495057;
+    flex-shrink: 0;
+}
+
+#list .step-row-btn:hover {
+    background-color: #ffffff;
+    border-color: rgba(56, 116, 129, 0.3);
+    color: #1f2933;
+}
+
 /* the toolbox's tools row: one control above the groups, which scroll on their own below it so
    the scrollbar starts under the row. The search box across every group, then the auto fill (#)
    and fold-all toggles, which share the box's border and are lit while on. */
