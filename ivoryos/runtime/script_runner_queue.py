@@ -486,8 +486,8 @@ class ScriptRunnerQueueMixin:
             
         return self._process_queue()
         
-    def _emit_busy_status(self):
-        """Emit the current execution busy status to frontend"""
+    def _emit_busy_status(self, to=None):
+        """Emit the current execution busy status to frontend (every page, or the session id `to`)"""
         if self.socketio:
             self.socketio.emit('busy_status', {
                 'is_running': self.lock.locked(),
@@ -495,12 +495,12 @@ class ScriptRunnerQueueMixin:
                 'paused': self.paused or self.queue_paused,
                 # the single step running, if one holds the lock (see GlobalState.running_step)
                 'task': global_state.running_step,
-            })
+            }, to=to)
 
-    def _emit_queue_status(self):
-        """Emit the current queue to frontend"""
+    def _emit_queue_status(self, to=None):
+        """Emit the current queue to frontend (every page, or the session id `to`)"""
         if self.socketio:
-            self.socketio.emit('queue_status', self.get_queue_status())
+            self.socketio.emit('queue_status', self.get_queue_status(), to=to)
 
     def _process_queue(self):
         """Process the next task in the queue if the runner is free"""
