@@ -183,3 +183,44 @@ def test_an_optional_literal_input_is_typed_in_the_workflow_header():
 
     assert "def Mix(level: Optional[Literal['low', 'high']]):" in renderer.compile()["script"]
     assert {"from typing import Literal", "from typing import Optional"} <= set(renderer.get_required_imports().splitlines())
+
+
+def test_a_reused_workflow_gets_its_arguments_as_a_deck_step_does():
+    """A registered workflow used as a step: an Enum as its member, text quoted, a tuple as a tuple."""
+    script = Script(name="Outer", author="tester")
+    script.script_dict["script"] = [
+        action(
+            "workflows",
+            "inner",
+            {"choice": "A", "label": "it's", "position": [1.5, 2.5], "amount": "#amount", "count": 2},
+            id=1,
+            arg_types={"choice": ["Enum:tests.unit.test_renderer_behavior.RenderChoice", "NoneType"],
+                       "label": "str", "position": "tuple", "amount": "float", "count": "int"},
+            workflow=[action("deck.pump", "dose", {"choice": "#choice", "amount": "#amount"}, id=1,
+                             arg_types={"choice": ["Enum:tests.unit.test_renderer_behavior.RenderChoice", "NoneType"],
+                                        "amount": "float"})],
+        ),
+    ]
+
+    compiled = ScriptRenderer(script).compile()["script"]
+
+    assert "choice = RenderChoice.A" in compiled
+    assert "label = \"it's\"" in compiled
+    assert "position = (1.5, 2.5)" in compiled
+    assert "amount = amount" in compiled
+    assert "count = 2" in compiled
+    assert "deck.pump.dose(**{'choice': choice, 'amount': amount})" in compiled
+
+
+def test_the_imports_include_what_a_reused_workflows_own_steps_need():
+    """An Enum chosen inside the embedded workflow, and nowhere else, is still imported."""
+    script = Script(name="Outer", author="tester", deck="my_deck")
+    script.script_dict["script"] = [
+        action("workflows", "inner", {}, id=1,
+               workflow=[action("deck.pump", "dose", {"choice": "A"}, id=1,
+                                arg_types={"choice": "Enum:tests.unit.test_renderer_behavior.RenderChoice"})]),
+    ]
+    renderer = ScriptRenderer(script)
+
+    assert "deck.pump.dose(**{'choice': RenderChoice.A})" in renderer.compile()["script"]
+    assert "from tests.unit.test_renderer_behavior import RenderChoice" in renderer.get_required_imports()

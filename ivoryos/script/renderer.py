@@ -619,13 +619,8 @@ class ScriptRenderer:
                 
                 if args and isinstance(args, dict):
                      for key, value in args.items():
-                         if isinstance(value, str) and value.startswith("#"):
-                             assignment = f"{key} = {value[1:]}"
-                         elif isinstance(value, str):
-                             assignment = f"{key} = '{value}'"
-                         else:
-                             assignment = f"{key} = {value}"
-                         output_code += self.indent(indent_unit) + assignment
+                         # written as a deck step's argument is: an Enum as its member, a tuple as a tuple
+                         output_code += self.indent(indent_unit) + f"{key} = {self._arg_source(key, value, arg_types)}"
 
                 expanded_body = ""
                 for i, inner_action in enumerate(script_actions):
@@ -765,12 +760,20 @@ class ScriptRenderer:
     def _is_variable(self, arg):
         return arg in self.script.script_dict and self.script.script_dict[arg].get("arg_types") in ("variable", 'math_variable')
 
+    @classmethod
+    def _with_embedded_steps(cls, actions):
+        """The steps given and, after a reused workflow's step, the steps it embeds, at any depth."""
+        for action in actions:
+            yield action
+            if isinstance(action.get("workflow"), list):
+                yield from cls._with_embedded_steps(action["workflow"])
+
     def get_required_imports(self):
         imports = set()
         if self.script.deck:
              imports.add(f"import {self.script.deck} as deck")
         for stype in self.script.stypes:
-            for action in self.script.script_dict[stype]:
+            for action in self._with_embedded_steps(self.script.script_dict[stype]):
                 arg_types = action.get('arg_types', {})
                 if not arg_types: 
                     continue
