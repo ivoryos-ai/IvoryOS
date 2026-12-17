@@ -289,8 +289,33 @@ def run(module=None, host="0.0.0.0", port=None, debug=None, llm_server=None, mod
         if local_ip not in ("127.0.0.1", "::1"):
             print(f" * Running on http://{local_ip}:{port}")
 
-    socketio.run(app, host=host, port=port, debug=debug, use_reloader=False, allow_unsafe_werkzeug=True)
+    run_options = _debug_pages_only(host) if debug else {}
+    socketio.run(app, host=host, port=port, debug=debug, use_reloader=False, allow_unsafe_werkzeug=True,
+                 **run_options)
     # return app
+
+
+def _debug_pages_only(host):
+    """
+    Put Werkzeug's debugger in front of the Flask pages only, not the Socket.IO traffic.
+
+    In debug mode Flask wraps the whole app in the debugger, websockets included. python-engineio
+    4.13.4+ ends every websocket under Werkzeug by raising ConnectionError, which Werkzeug drops
+    quietly, but the debugger catches it first and prints its traceback each time a page closes
+    or reloads (#224). Flask-SocketIO puts the debugger behind its own middleware for eventlet
+    and gevent; this does the same for the Werkzeug server ivoryOS runs on.
+
+    :param host: the host the server listens on, trusted by the debugger as Werkzeug trusts it
+    :return: the extra options for socketio.run()
+    """
+    sockio_mw = getattr(socketio, "sockio_mw", None)
+    if sockio_mw is None:
+        return {}  # Flask-SocketIO changed: leave Flask's own debugger in place
+    from werkzeug.debug import DebuggedApplication
+    debugger = DebuggedApplication(sockio_mw.wsgi_app, evalex=True)
+    debugger.trusted_hosts.append(host)
+    sockio_mw.wsgi_app = debugger
+    return {"use_debugger": False}
 
 
 
