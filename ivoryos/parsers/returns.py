@@ -61,3 +61,20 @@ def store_return_value(context, arg_contexts, return_var, result):
                 arg_context[return_var] = result
         else:
             arg_contexts[return_var] = result
+
+
+def saved_names(steps):
+    """The names steps save their return values as, in order, those of a workflow reused in them included.
+
+    These are what a reused workflow hands back to the workflow that calls it.
+    """
+    names = []
+    for step in steps or []:
+        # a disabled step does not run, so saves nothing
+        if not isinstance(step, dict) or step.get("disabled", False):
+            continue
+        saved = step.get("return")
+        names.extend(name for name in (saved if isinstance(saved, list) else [saved]) if name)
+        if isinstance(step.get("workflow"), list):
+            names.extend(saved_names(step["workflow"]))
+    return list(dict.fromkeys(names))

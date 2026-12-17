@@ -20,6 +20,7 @@ from ivoryos.script.compatibility import check_action, current_reference
 from ivoryos.runtime.state import GlobalState
 
 from ivoryos.parsers.introspection import get_return_type
+from ivoryos.parsers.returns import saved_names
 from ivoryos.parsers.structured_types import (
     find_structured_type, format_structured_value, has_variables, is_dict_annotation, is_list_annotation,
     is_set_annotation, is_tuple_annotation, is_variable, load_structured_type, parse_structured_value, render_python,
@@ -1465,18 +1466,7 @@ def _nesting(actions):
 
 def _workflow_return_names(steps):
     """Ordered unique output variable names saved by an embedded sub-workflow's steps."""
-    names = []
-    for step in steps or []:
-        if not isinstance(step, dict) or step.get("disabled", False):
-            continue
-        for name in ScriptEditor._return_names(step.get("return")):
-            if name not in names:
-                names.append(name)
-        if isinstance(step.get("workflow"), list):
-            for name in _workflow_return_names(step["workflow"]):
-                if name not in names:
-                    names.append(name)
-    return names
+    return saved_names(steps)
 
 
 def _action_button(action: dict, variables: dict, reference=None):

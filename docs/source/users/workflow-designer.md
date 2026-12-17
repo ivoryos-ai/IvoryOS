@@ -91,7 +91,9 @@ f-string stops the run with an error.
    workflow.
 
 Ticking **Register this workflow** in **Save As** adds it to the toolbox's **Workflows** group,
-so other workflows can use it as a single step. **More** also has **Import Python**, to turn a
+so other workflows can use it as a single step. That step runs it as a function: it sees only the
+values entered in the step, the variables it sets stay inside it, and the values its steps save
+come back, under their own names, for the steps after it. **More** also has **Import Python**, to turn a
 Python function into a workflow, and **Disable editing**, after which the workflow can only be
 saved under a new name.
 

@@ -9,6 +9,7 @@ from ivoryos.parsers.structured_types import (
     find_structured_type, iter_variables, load_structured_type, parse_collection_text,
 )
 from ivoryos.parsers.introspection import _get_type_from_parameters
+from ivoryos.parsers.returns import saved_names
 
 _REFERENCE = re.compile(r"#([A-Za-z_]\w*)")
 
@@ -222,14 +223,14 @@ class ScriptEditor:
         return self._collect_added_variables(script_list)
 
     def _collect_added_variables(self, script_list):
+        # a reused workflow's own variables stay inside it, as a function's locals do; what it saves comes out,
+        # see _collect_output_variables
         vars_dict = {}
         for action in script_list:
             if action["instrument"] == "variable":
                 vars_dict[action["action"]] = action["arg_types"]["statement"]
             elif action["instrument"] == "math_variable":
                 vars_dict[action["action"]] = action["arg_types"]["statement"]
-            if "workflow" in action and isinstance(action["workflow"], list):
-                vars_dict.update(self._collect_added_variables(action["workflow"]))
         return vars_dict
 
     def get_output_variables(self, before_id: int = None):
@@ -239,13 +240,8 @@ class ScriptEditor:
         return self._collect_output_variables(script_list)
 
     def _collect_output_variables(self, script_list):
-        output_vars = {}
-        for action in script_list:
-            for output_name in self._return_names(action.get("return")):
-                output_vars[output_name] = "function_output"
-            if "workflow" in action and isinstance(action["workflow"], list):
-                output_vars.update(self._collect_output_variables(action["workflow"]))
-        return output_vars
+        # a reused workflow's saved values included: they are what it hands back
+        return {name: "function_output" for name in saved_names(script_list)}
 
     def get_variables(self, before_id: int = None):
         output_variables: Dict[str, str] = self.get_output_variables(before_id=before_id)

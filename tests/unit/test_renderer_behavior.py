@@ -1,5 +1,7 @@
 import os
+import time
 from enum import Enum
+from types import SimpleNamespace
 
 from ivoryos.script import Script, ScriptRenderer
 
@@ -185,8 +187,31 @@ def test_an_optional_literal_input_is_typed_in_the_workflow_header():
     assert {"from typing import Literal", "from typing import Optional"} <= set(renderer.get_required_imports().splitlines())
 
 
-def test_a_reused_workflow_gets_its_arguments_as_a_deck_step_does():
-    """A registered workflow used as a step: an Enum as its member, text quoted, a tuple as a tuple."""
+class Part:
+    """A deck instrument that notes each call; ``read`` gives 7.0."""
+
+    def __init__(self, name, calls):
+        self.name, self.calls = name, calls
+
+    def __getattr__(self, method):
+        def call(**kwargs):
+            self.calls.append((f"{self.name}.{method}", kwargs))
+            return 7.0 if method == "read" else None
+        return call
+
+
+def exported(script):
+    """The script's export as the downloaded file defines it, and the deck calls it makes."""
+    calls = []
+    namespace = {"deck": SimpleNamespace(pump=Part("pump", calls), log=Part("log", calls)), "time": time}
+    for code in ScriptRenderer(script).compile().values():
+        exec(code, namespace)
+    return namespace, calls
+
+
+def test_a_reused_workflow_is_a_function_of_its_own_that_its_step_calls():
+    """Its arguments as a deck step's are: an Enum as its member, text quoted, a tuple as a tuple."""
+    choice_type = ["Enum:tests.unit.test_renderer_behavior.RenderChoice", "NoneType"]
     script = Script(name="Outer", author="tester")
     script.script_dict["script"] = [
         action(
@@ -194,22 +219,24 @@ def test_a_reused_workflow_gets_its_arguments_as_a_deck_step_does():
             "inner",
             {"choice": "A", "label": "it's", "position": [1.5, 2.5], "amount": "#amount", "count": 2},
             id=1,
-            arg_types={"choice": ["Enum:tests.unit.test_renderer_behavior.RenderChoice", "NoneType"],
-                       "label": "str", "position": "tuple", "amount": "float", "count": "int"},
-            workflow=[action("deck.pump", "dose", {"choice": "#choice", "amount": "#amount"}, id=1,
-                             arg_types={"choice": ["Enum:tests.unit.test_renderer_behavior.RenderChoice", "NoneType"],
-                                        "amount": "float"})],
+            arg_types={"choice": choice_type, "label": "str", "position": "tuple", "amount": "float", "count": "int"},
+            workflow=[action("deck.pump", "dose",
+                             {"choice": "#choice", "label": "#label", "position": "#position", "amount": "#amount",
+                              "count": "#count"}, "dosed", id=1,
+                             arg_types={"choice": choice_type, "label": "str", "position": "tuple",
+                                        "amount": "float", "count": "int"})],
         ),
     ]
 
-    compiled = ScriptRenderer(script).compile()["script"]
+    compiled = ScriptRenderer(script).compile()
 
-    assert "choice = RenderChoice.A" in compiled
-    assert "label = \"it's\"" in compiled
-    assert "position = (1.5, 2.5)" in compiled
-    assert "amount = amount" in compiled
-    assert "count = 2" in compiled
-    assert "deck.pump.dose(**{'choice': choice, 'amount': amount})" in compiled
+    assert list(compiled) == ["workflows", "script"]
+    assert "def inner(choice: Optional[RenderChoice], label: str, position: tuple, amount: float, count: int):" in compiled["workflows"]
+    assert "return {'dosed':dosed,}" in compiled["workflows"]
+    assert ("dosed = inner(choice=RenderChoice.A, label=\"it's\", position=(1.5, 2.5), amount=amount, count=2)['dosed']"
+            in compiled["script"])
+    # nothing of it is written into the calling function
+    assert "choice = " not in compiled["script"]
 
 
 def test_the_imports_include_what_a_reused_workflows_own_steps_need():
@@ -222,5 +249,103 @@ def test_the_imports_include_what_a_reused_workflows_own_steps_need():
     ]
     renderer = ScriptRenderer(script)
 
-    assert "deck.pump.dose(**{'choice': RenderChoice.A})" in renderer.compile()["script"]
+    assert "deck.pump.dose(**{'choice': RenderChoice.A})" in renderer.compile()["workflows"]
     assert "from tests.unit.test_renderer_behavior import RenderChoice" in renderer.get_required_imports()
+
+
+def test_the_export_keeps_the_calling_workflows_values_of_the_same_names():
+    script = Script(name="Outer", author="tester")
+    script.script_dict["script"] = [
+        action("variable", "note", {"statement": '"outer"'}, id=1, arg_types={"statement": "str"}),
+        action("variable", "amount", {"statement": 1}, id=2, arg_types={"statement": "int"}),
+        action("workflows", "warm", {"amount": 5}, id=3, arg_types={"amount": "int"}, workflow=[
+            action("variable", "note", {"statement": '"inner"'}, id=1, arg_types={"statement": "str"}),
+            action("deck.pump", "dose", {"amount": "#amount"}, id=2, arg_types={"amount": "int"}),
+        ]),
+        action("deck.pump", "dose", {"amount": "#amount"}, id=4, arg_types={"amount": "int"}),
+        action("deck.log", "write", {"text": "#note"}, id=5, arg_types={"text": "str"}),
+    ]
+
+    namespace, calls = exported(script)
+    namespace["Outer"]()
+
+    assert calls == [("pump.dose", {"amount": 5}), ("pump.dose", {"amount": 1}), ("log.write", {"text": "outer"})]
+
+
+def test_a_workflow_reused_inside_another_is_defined_first_and_hands_back_what_it_saves():
+    inner = [
+        action("deck.pump", "dose", {"amount": "#level"}, id=1, arg_types={"amount": "float"}),
+        action("deck.pump", "read", {}, "reading", id=2),
+    ]
+    middle = [
+        action("workflows", "inner", {"level": "#amount"}, id=1, arg_types={"level": "float"}, workflow=inner),
+        action("deck.pump", "dose", {"amount": "#reading"}, id=2, arg_types={"amount": "float"}),
+    ]
+    script = Script(name="Outer", author="tester")
+    script.script_dict["script"] = [
+        action("workflows", "middle", {"amount": 4}, id=1, arg_types={"amount": "float"}, workflow=middle),
+        action("deck.log", "write", {"text": "#reading"}, id=2, arg_types={"text": "str"}),
+    ]
+
+    namespace, calls = exported(script)
+    namespace["Outer"]()
+
+    workflows = ScriptRenderer(script).compile()["workflows"]
+    assert workflows.index("def inner(") < workflows.index("def middle(")
+    assert calls == [("pump.dose", {"amount": 4}), ("pump.read", {}), ("pump.dose", {"amount": 7.0}),
+                     ("log.write", {"text": 7.0})]
+
+
+def test_a_workflow_reused_twice_is_written_once_and_another_save_of_it_apart():
+    dose = [action("deck.pump", "dose", {"amount": "#amount"}, id=1, arg_types={"amount": "float"})]
+    dose_and_read = dose + [action("deck.pump", "read", {}, id=2)]
+    script = Script(name="Outer", author="tester")
+    script.script_dict["script"] = [
+        action("workflows", "dosing", {"amount": 1}, id=1, arg_types={"amount": "float"}, workflow=dose),
+        action("workflows", "dosing", {"amount": 2}, id=2, arg_types={"amount": "float"}, workflow=dose),
+        action("workflows", "dosing", {"amount": 3}, id=3, arg_types={"amount": "float"}, workflow=dose_and_read),
+    ]
+
+    compiled = ScriptRenderer(script).compile()
+
+    assert compiled["workflows"].count("def dosing(") == 1
+    assert compiled["workflows"].count("def dosing_2(") == 1
+    assert [line.strip() for line in compiled["script"].splitlines()[1:]] == [
+        "dosing(amount=1)", "dosing(amount=2)", "dosing_2(amount=3)"]
+
+
+def test_an_argument_without_a_value_is_none_and_one_the_workflow_does_not_use_is_left_out():
+    script = Script(name="Outer", author="tester")
+    script.script_dict["script"] = [
+        action("workflows", "inner", {"amount": 5, "unused": 1}, id=1, workflow=[
+            action("deck.pump", "dose", {"amount": "#amount", "rate": "#rate"}, id=1),
+        ]),
+    ]
+
+    assert "inner(amount=5, rate=None)" in ScriptRenderer(script).compile()["script"]
+
+
+def test_an_async_step_inside_makes_its_function_async_and_awaited():
+    script = Script(name="Outer", author="tester")
+    script.script_dict["script"] = [
+        action("workflows", "inner", {}, id=1, workflow=[action("deck.pump", "dose", {}, id=1, coroutine=True)]),
+    ]
+
+    compiled = ScriptRenderer(script).compile()
+
+    assert compiled["workflows"].startswith("async def inner():")
+    assert compiled["script"].startswith("async def Outer():")
+    assert "await inner()" in compiled["script"]
+
+
+def test_batch_mode_calls_it_once_per_sample_and_keeps_what_it_saves_in_the_sample():
+    script = Script(name="Outer", author="tester")
+    script.script_dict["script"] = [
+        action("workflows", "inner", {"amount": "#amount"}, id=1, arg_types={"amount": "float"}, workflow=[
+            action("deck.pump", "read", {"amount": "#amount"}, "reading", id=1, arg_types={"amount": "float"}),
+        ]),
+    ]
+
+    compiled = ScriptRenderer(script).compile(batch=True)["script"]
+
+    assert "for param in param_list:\n\t\tamount = param['amount']\n\t\tparam.update(inner(amount=amount))" in compiled
