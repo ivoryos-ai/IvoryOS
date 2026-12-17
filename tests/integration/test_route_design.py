@@ -630,11 +630,35 @@ def test_each_value_a_reused_workflow_hands_back_can_be_renamed_in_its_step(auth
     canvas = auth.post(f'/ivoryos/draft/steps/{uuid}', data={'return_0': 'x_2', 'return_1': ''}).get_data(as_text=True)
 
     assert 'Save x as' in form and 'Save y as' in form
+    # nothing has a value before the step, so neither name replaces one
+    assert form.count('class="form-text output-replaces"') == 2 and form.count('Replaces the value') == 2
+    assert re.findall(r'output-replaces" data-names="\[\]"\s+hidden', form) and 'data-names="[]"' in form
     with auth.application.app_context():
         draft = get_script_for_user('testuser', session_draft_id(auth))
     assert draft.script_dict['script'][0]['return'] == ['x_2', '']
     assert ScriptEditor(draft).get_variables() == {'x_2': 'function_output'}
     assert 'x_2 = workflows.inner' in canvas
+
+
+def test_the_step_form_says_a_name_set_before_it_is_replaced(auth, test_deck):
+    script = Script(author='testuser', deck='test_deck')
+    editor = ScriptEditor(script)
+    editor.add_variable(statement='5', variable='x', variable_type='int')
+    editor.add_action({
+        'instrument': 'workflows', 'action': 'inner', 'args': {}, 'return': '', 'arg_types': {},
+        'workflow': [{'id': 1, 'uuid': 1, 'instrument': 'deck.dummy', 'action': 'int_method', 'args': {'arg': 1},
+                      'return': 'x', 'arg_types': {'arg': 'int'}}],
+    })
+    with auth.application.app_context():
+        post_script_for_user('testuser', script, draft_id=session_draft_id(auth))
+        uuid = get_script_for_user('testuser', session_draft_id(auth)).script_dict['script'][1]['uuid']
+
+    form = auth.get(f'/ivoryos/draft/steps/{uuid}').get_data(as_text=True)
+    canvas = auth.get('/ivoryos/draft').get_data(as_text=True)
+
+    note = re.search(r'<div class="form-text output-replaces" data-names="([^"]*)"\s*(hidden)?>', form)
+    assert note.group(1) == '[&#34;x&#34;]' and note.group(2) is None
+    assert 'step-return step-return-replaces' in canvas and 'Replaces the x set before this step' in canvas
 
 
 def test_running_config_table_can_be_read_and_edited(auth, monkeypatch):

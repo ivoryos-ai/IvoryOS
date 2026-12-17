@@ -1,5 +1,6 @@
 import ast
 import json
+import re
 import sys
 import uuid
 from enum import Enum, EnumMeta
@@ -1143,6 +1144,9 @@ def create_form_from_action(action: dict, script=None, design=True):
             setattr(DynamicForm, BATCH_ACTION_FIELD, batch_action)
         if instrument == 'workflows' and isinstance(action.get("workflow"), list):
             _add_output_fields(DynamicForm, saved_names(action["workflow"]), dict(workflow_outputs(action)))
+            # a value saved under one of these names replaces it; the form says so under the box
+            actions, index = _step_position(script, action)
+            setattr(DynamicForm, 'names_before', sorted(names_before(actions, index)))
         elif isinstance(save_as, list):
             return_format = action.get("return_format", {})
             return_types = return_format.get("types") or []
@@ -1315,6 +1319,37 @@ def _add_output_fields(form_class, outputs, names):
         setattr(form_class, f'return_{index}', field)
 
 
+_INPUT_NAME = re.compile(r"#([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def names_before(actions, index):
+    """The names that have a value when the step at ``index`` of a phase's ``actions`` runs.
+
+    They are the variables set and the values saved by the steps above it, and the run's inputs those steps
+    read (a ``#name`` with no value yet is an input).
+    """
+    names = set()
+    for action in actions[:index]:
+        if not isinstance(action, dict) or action.get("disabled", False):
+            continue
+        if action.get("instrument") in ("variable", "math_variable"):
+            names.add(action.get("action"))
+        if action.get("instrument") != "comment":
+            names.update(_INPUT_NAME.findall(json.dumps(action.get("args"), default=str)))
+    names.update(saved_names(actions[:index]))
+    return names
+
+
+def _step_position(script, action):
+    """The steps of the phase ``action`` is in, and its index among them."""
+    for stype in script.stypes if script is not None else []:
+        actions = script.get_script(stype)
+        for index, step in enumerate(actions):
+            if step.get("uuid") == action.get("uuid"):
+                return actions, index
+    return [], 0
+
+
 def create_workflow_forms(script, autofill: bool = False, design: bool = False):
     workflow_forms = {}
     functions = {}
@@ -1414,8 +1449,12 @@ def create_action_button(script, stype=None, reference=None):
         reference = current_reference()
     actions = script.get_script(stype)
     buttons = []
-    for action, (depth, block, misplaced) in zip(actions, _nesting(actions)):
+    for index, (action, (depth, block, misplaced)) in enumerate(zip(actions, _nesting(actions))):
         button = _action_button(action, variables, reference)
+        if action.get("instrument") == "workflows" and isinstance(action.get("workflow"), list):
+            # values it hands back under names that already have one here: it replaces them, as x = f() does
+            before = names_before(actions, index)
+            button["replaces"] = [outside for _, outside in workflow_outputs(action) if outside in before]
         button["depth"] = depth
         button["block"] = block
         button["structure_issue"] = misplaced

@@ -119,6 +119,25 @@ def test_a_reused_workflows_step_has_a_box_for_each_value_it_hands_back(app):
     assert (legacy.return_0.data, legacy.return_1.data) == ("x", "y")
 
 
+def test_the_canvas_says_when_a_reused_workflow_replaces_a_value_set_before_it(app):
+    """As x = f() does: the step adding a second solid saves its mass over the first's until it is renamed."""
+    def weigh(id, saved_as):
+        return {"id": id, "uuid": id, "instrument": "workflows", "action": "add_solid", "args": {}, "arg_types": {},
+                "return": saved_as, "workflow": [
+                    {"id": 1, "uuid": 1, "instrument": "deck.balance", "action": "weigh", "args": {}, "return": "mass"}]}
+
+    script = Script(author="tester")
+    script.script_dict["script"] = [weigh(1, ""), weigh(2, ""), weigh(3, ["mass_2"]),
+                                    {"id": 4, "uuid": 4, "instrument": "deck.pump", "action": "dose",
+                                     "args": {"amount": "#volume"}, "arg_types": {}, "return": ""},
+                                    weigh(5, ["volume"])]
+
+    with app.app_context():
+        buttons = create_action_button(script, "script")
+
+    assert [button.get("replaces") for button in buttons] == [[], ["mass"], [], None, ["volume"]]
+
+
 def test_batch_action_parameter_is_not_shadowed_by_batch_toggle(app):
     """
     A method parameter literally named `batch_action` must keep its own field

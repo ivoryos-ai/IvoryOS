@@ -31,8 +31,8 @@ def extract_return_variables(form_data, validate_function_name=None):
 def store_return_value(context, arg_contexts, return_var, result):
     """Store a function result in the script context, supporting tuple item saves.
 
-    ``context`` is None inside a reused workflow: what its steps save stays in its scope, ``arg_contexts``,
-    until it hands the values back.
+    ``context`` is None inside a reused workflow: what its steps save goes to its scope, ``arg_contexts``,
+    which hands on the values the workflow hands back.
     """
     if not return_var or result is None:
         return

@@ -1,15 +1,15 @@
 """A reused workflow runs in a scope of its own, as the function it is exported as does.
 
 Inside it, its blocks (if, repeat, while), its variables and its steps read its arguments and its own values,
-never the calling workflow's. Only what its steps save comes back out, when it ends, under the names its step
-gives them.
+never the calling workflow's. Only what its steps save comes back out, as each step saves it, under the names
+its step gives them.
 """
 import asyncio
 from unittest.mock import MagicMock
 
 import pytest
 
-from ivoryos.models import WorkflowPhase, WorkflowRun, db
+from ivoryos.models import WorkflowPhase, WorkflowRun, WorkflowStep, db
 from ivoryos.runtime.control_flow import validate_and_nest_control_flow
 from ivoryos.runtime.runner_runtime import global_state
 from ivoryos.runtime.script_runner import ScriptRunner
@@ -63,6 +63,9 @@ def run(app, steps, contexts):
         runner.toggle_pause = MagicMock(side_effect=AssertionError("a step failed"))
         asyncio.run(runner._execute_steps_batched(validate_and_nest_control_flow(steps), contexts,
                                                   phase_id=phase.id, section_name="script"))
+        # what each step recorded: the sample's values when it ended
+        run.records = [record.output for record in
+                       WorkflowStep.query.filter_by(phase_id=phase.id).order_by(WorkflowStep.id)]
     return contexts
 
 
@@ -243,3 +246,29 @@ def test_a_step_saved_before_names_could_change_hands_back_every_value_as_it_is(
     assert workflow_outputs({"workflow": workflow, "return": ""}) == [("x", "x"), ("y", "y")]
     # one name typed in the single box such a step had, for a workflow with one value
     assert workflow_outputs({"workflow": saves_x, "return": "reading"}) == [("x", "reading")]
+
+
+def test_a_value_it_hands_back_reaches_the_sample_as_its_step_saves_it(app, recorder):
+    """So the step's record has it, and a run stopped later in the workflow keeps it."""
+    workflow = [
+        step(1, "rec", "read", **{"return": "x"}),
+        step(2, "rec", "read", **{"return": "y"}),
+        step(3, "variable", "note", {"statement": '"inside"'}, arg_types={"statement": "str"}),
+        step(4, "rec", "dose", {"amount": 1}),
+    ]
+
+    run(app, [reuse(1, "reads", {}, workflow, saved_as=["x_2", ""])], [{"x": 5}])
+
+    # x under the step's name, as soon as it is read; y, left out, and the variable never
+    assert run.records == [{"x": 5, "x_2": 7.0}, {"x": 5, "x_2": 7.0}, {"x": 5, "x_2": 7.0}]
+
+
+def test_a_workflow_reused_inside_another_hands_on_a_value_as_it_is_saved(app, recorder):
+    middle = [
+        reuse(1, "reads", {}, saves_x, saved_as=["inner_x"]),
+        step(2, "rec", "dose", {"amount": "#inner_x"}),
+    ]
+
+    run(app, [reuse(1, "middle", {}, middle, saved_as=["outer_x"])], [{}])
+
+    assert run.records == [{"outer_x": 7.0}, {"outer_x": 7.0}]

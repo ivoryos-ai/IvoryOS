@@ -1081,6 +1081,19 @@ ul.reorder {
     opacity: 0.75;
 }
 
+/* a reused workflow's value saved under a name that already has one, which it replaces */
+#list .step-return.step-return-replaces {
+    background-color: #fff3cd;
+    border-color: #e0a800;
+    color: #7a4f01;
+}
+
+/* the same, said under the "Save ... as" box of the step's form */
+.output-replaces {
+    margin: -0.6rem 0 1rem;
+    color: #7a4f01;
+}
+
 #list .step-return-name {
     font-family: var(--bs-font-monospace, monospace);
 }

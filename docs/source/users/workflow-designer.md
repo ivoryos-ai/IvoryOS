@@ -92,11 +92,12 @@ f-string stops the run with an error.
 
 Ticking **Register this workflow** in **Save As** adds it to the toolbox's **Workflows** group,
 so other workflows can use it as a single step. That step runs it as a function: it sees only the
-values entered in the step, the variables it sets stay inside it, and the values its steps save
-come back when it ends, for the steps after it. The step has a **Save … as** box for each of those
-values, filled with the name it is saved under inside the workflow. A value comes back under that
-name and replaces a value of the same name, as `x = f()` does in Python. Rename it to keep both, or
-empty the box to leave the value out. **More** also has **Import Python**, to turn a
+values entered in the step, and the variables it sets stay inside it. The values its steps save
+come back for the steps after it, each as soon as it is saved. The step has a **Save … as** box for
+each of those values, filled with the name the workflow saves it under. Saved under a name that
+already has a value, it replaces that value, as `x = f()` does in Python: the step's `→` name turns
+amber, and its box says so. Rename it to keep both, such as `mass_1` and `mass_2` when the same
+workflow adds two solids, or empty the box to leave the value out. **More** also has **Import Python**, to turn a
 Python function into a workflow, and **Disable editing**, after which the workflow can only be
 saved under a new name.
 
