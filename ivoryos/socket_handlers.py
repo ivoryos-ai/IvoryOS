@@ -1,6 +1,6 @@
 import os
 import uuid
-from flask import current_app
+from flask import current_app, request
 from flask_socketio import SocketIO, emit
 from ivoryos.runtime import run_events
 from ivoryos.runtime.script_runner import ScriptRunner
@@ -76,11 +76,14 @@ def handle_input_submission(data):
 
 @socketio.on('connect')
 def handle_connect():
-    socketio.emit('server_boot_id', {'boot_id': SERVER_BOOT_ID})
-    runner._emit_busy_status()
-    runner._emit_queue_status()
-    socketio.emit('pause_status', {'paused': runner.paused or runner.queue_paused})
-    
+    # everything here goes to the page that connects (emit / to=request.sid), never as a
+    # broadcast (socketio.emit): python-socketio 5.19.1+ leaves a client out of broadcasts
+    # until its connect handler returns, so a broadcast from here never reaches the new page
+    emit('server_boot_id', {'boot_id': SERVER_BOOT_ID})
+    runner._emit_busy_status(to=request.sid)
+    runner._emit_queue_status(to=request.sid)
+    emit('pause_status', {'paused': runner.paused or runner.queue_paused})
+
     # the last lines of the log, to this page only: every other open page already shows
     # them, and would append them again
     filename = os.path.join(current_app.config["OUTPUT_FOLDER"], current_app.config["LOGGERS_PATH"])

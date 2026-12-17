@@ -124,3 +124,23 @@ def test_the_log_history_goes_only_to_the_page_that_connects(app):
         assert [event for event in open_page.get_received() if event['name'] == 'log'] == []
         new_page.disconnect()
         open_page.disconnect()
+
+
+def test_the_platform_state_goes_to_the_page_that_connects(app):
+    """A page that connects is sent the boot id, busy, queue and pause state; pages already open are not.
+
+    Sent as a broadcast, python-socketio 5.19.1+ would leave the connecting page out of them.
+    """
+    from ivoryos import socketio
+
+    state_events = {'server_boot_id', 'busy_status', 'queue_status', 'pause_status'}
+    with app.app_context():
+        open_page = socketio.test_client(app)
+        open_page.get_received()  # what it was sent when it connected
+
+        new_page = socketio.test_client(app)
+
+        assert state_events <= {event['name'] for event in new_page.get_received()}
+        assert [event['name'] for event in open_page.get_received() if event['name'] in state_events] == []
+        new_page.disconnect()
+        open_page.disconnect()
