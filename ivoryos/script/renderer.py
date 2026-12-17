@@ -13,7 +13,7 @@ from ivoryos.script.models import Script
 from ivoryos.script.editor import ScriptEditor, statement_expression
 from ivoryos.utils.enums import enum_class_from_type, find_member
 from ivoryos.models.base import db
-from ivoryos.parsers.returns import saved_names
+from ivoryos.parsers.returns import workflow_outputs
 from ivoryos.parsers.structured_types import (
     find_structured_type, has_variables, is_dict_annotation, load_structured_type, render_python, to_dict,
 )
@@ -173,9 +173,10 @@ class ScriptRenderer:
 
                 if instrument == 'workflows':
                     args = render_args(action.get("args", {}))
-                    ret = action.get("return")
                     line_code = "    " * indent
-                    ret_target = self.editor._format_return_target(ret)
+                    ret_target = (", ".join(outside for _, outside in workflow_outputs(action))
+                                  if isinstance(action.get("workflow"), list)
+                                  else self.editor._format_return_target(action.get("return")))
                     if ret_target:
                         line_code += f"{ret_target} = "
                     line_code += f"{act}({args})"
@@ -624,8 +625,8 @@ class ScriptRenderer:
             if workflow_steps is None:
                 workflow_script = db.session.get(Script, action)
                 workflow_steps = workflow_script.script_dict.get('script', []) if workflow_script else []
-            return self._process_workflow_call(indent_unit, action, args, arg_types, workflow_steps, batch,
-                                               batch_action, interface_schema), indent_unit
+            return self._process_workflow_call(indent_unit, action, args, arg_types, workflow_steps, save_data,
+                                               batch, batch_action, interface_schema), indent_unit
 
         function_call = f"{instrument}.{action}"
         if instrument.startswith("blocks"):
@@ -701,12 +702,13 @@ class ScriptRenderer:
 
         return output_code, indent_unit
 
-    def _process_workflow_call(self, indent_unit, name, args, arg_types, steps, batch=False, batch_action=False,
-                               interface_schema=None):
+    def _process_workflow_call(self, indent_unit, name, args, arg_types, steps, save_data=None, batch=False,
+                               batch_action=False, interface_schema=None):
         """A reused workflow's step: a call to the function the workflow is written as.
 
         The function has the scope the run gives the workflow: its arguments are parameters, its variables
-        stay local, and what its steps save comes back in a dict, under the names the canvas shows.
+        stay local, and what its steps save comes back in a dict, keyed by the names they save it as. The call
+        takes each value out under the name the step gives it.
         """
         function_name, parameters, is_async = self._define_workflow_function(name, steps, interface_schema)
         args = args if isinstance(args, dict) else {}
@@ -715,23 +717,30 @@ class ScriptRenderer:
         call = f"{'await ' if is_async else ''}{function_name}(" + ", ".join(
             f"{key}={self._arg_source(key, args[key], arg_types) if key in args else 'None'}" for key in parameters
         ) + ")"
-        outputs = saved_names(steps)
+        outputs = workflow_outputs({"workflow": steps, "return": save_data})
 
+        indent = indent_unit
+        code = ""
         if batch and not batch_action:
             names = [args[key][1:] for key in parameters
                      if key in args and isinstance(args[key], str) and args[key].startswith("#")]
             code = self.indent(indent_unit) + "for param in param_list:"
+            indent = indent_unit + 1
             if names:
-                code += self.indent(indent_unit + 1) + ", ".join(names) + " = " + ", ".join(f"param['{n}']" for n in names)
-            # what it saves goes to the sample, as a step's saved value does
-            return code + self.indent(indent_unit + 1) + (f"param.update({call})" if outputs else call)
+                code += self.indent(indent) + ", ".join(names) + " = " + ", ".join(f"param['{n}']" for n in names)
         if not outputs:
-            return self.indent(indent_unit) + call
-        if len(outputs) == 1:
-            return self.indent(indent_unit) + f"{outputs[0]} = {call}['{outputs[0]}']"
-        code = self.indent(indent_unit) + f"__ivoryos_result = {call}"
-        for output in outputs:
-            code += self.indent(indent_unit) + f"{output} = __ivoryos_result['{output}']"
+            code += self.indent(indent) + call
+        elif len(outputs) == 1:
+            inside, outside = outputs[0]
+            code += self.indent(indent) + f"{outside} = {call}['{inside}']"
+        else:
+            code += self.indent(indent) + f"__ivoryos_result = {call}"
+            for inside, outside in outputs:
+                code += self.indent(indent) + f"{outside} = __ivoryos_result['{inside}']"
+        if batch and not batch_action:
+            # what it hands back goes to the sample, as a step's saved value does
+            for _, outside in outputs:
+                code += self.indent(indent) + f"param['{outside}'] = {outside}"
         return code
 
     def _define_workflow_function(self, name, steps, interface_schema=None):

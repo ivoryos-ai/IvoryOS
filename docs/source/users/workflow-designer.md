@@ -93,7 +93,10 @@ f-string stops the run with an error.
 Ticking **Register this workflow** in **Save As** adds it to the toolbox's **Workflows** group,
 so other workflows can use it as a single step. That step runs it as a function: it sees only the
 values entered in the step, the variables it sets stay inside it, and the values its steps save
-come back, under their own names, for the steps after it. **More** also has **Import Python**, to turn a
+come back when it ends, for the steps after it. The step has a **Save … as** box for each of those
+values, filled with the name it is saved under inside the workflow. A value comes back under that
+name and replaces a value of the same name, as `x = f()` does in Python. Rename it to keep both, or
+empty the box to leave the value out. **More** also has **Import Python**, to turn a
 Python function into a workflow, and **Disable editing**, after which the workflow can only be
 saved under a new name.
 
@@ -134,6 +137,9 @@ beside the canvas.
 1. **Preview code** opens and closes the panel.
 2. **Single** or **Batch**: the code for one sample at a time, or for a batch.
 3. **Copy** or **Download** the code to run or share outside IvoryOS.
+4. **Fill the canvas** widens the panel over the whole canvas, and the same button narrows it
+   again. To pick a width, drag the panel's left edge. The toolbox stays in sight, and the width is
+   kept for your next visit in the same browser.
 
 Each phase is a function: the `#name` inputs are its arguments, and the **Save value as** names
 are what it returns.

@@ -1,7 +1,8 @@
 """A reused workflow runs in a scope of its own, as the function it is exported as does.
 
 Inside it, its blocks (if, repeat, while), its variables and its steps read its arguments and its own values,
-never the calling workflow's. Only what its steps save comes back out.
+never the calling workflow's. Only what its steps save comes back out, when it ends, under the names its step
+gives them.
 """
 import asyncio
 from unittest.mock import MagicMock
@@ -41,8 +42,8 @@ def step(id, instrument, action, args=None, uuid=None, **extra):
             "args": args or {}, "return": "", "arg_types": {}, **extra}
 
 
-def reuse(id, name, args, workflow):
-    return step(id, "workflows", name, args, workflow=workflow)
+def reuse(id, name, args, workflow, saved_as=""):
+    return step(id, "workflows", name, args, workflow=workflow, **{"return": saved_as})
 
 
 def run(app, steps, contexts):
@@ -164,3 +165,81 @@ def test_the_designer_offers_what_a_reused_workflow_saves_but_not_its_variables(
     ]
 
     assert ScriptEditor(script).get_variables() == {"reading": "function_output", "label": "str"}
+
+
+# the case of a workflow that sets x = 5 and reuses one that saves its own x
+saves_x = [step(1, "rec", "read", **{"return": "x"})]
+
+
+def test_what_it_saves_replaces_a_value_of_the_same_name_as_a_call_would(app, recorder):
+    [context] = run(app, [step(1, "variable", "x", {"statement": 5}, arg_types={"statement": "int"}),
+                          reuse(2, "reads", {}, saves_x)], [{}])
+
+    assert context == {"x": 7.0}
+
+
+def test_a_value_it_saves_under_another_name_leaves_the_callers_value_alone(app, recorder):
+    [context] = run(app, [step(1, "variable", "x", {"statement": 5}, arg_types={"statement": "int"}),
+                          reuse(2, "reads", {}, saves_x, saved_as=["x_2"]),
+                          step(3, "rec", "dose", {"amount": "#x"})], [{}])
+
+    assert recorder.calls == [("read",), ("dose", 5)]
+    assert context == {"x": 5, "x_2": 7.0}
+
+
+def test_a_value_with_no_name_to_save_it_as_is_left_inside(app, recorder):
+    workflow = saves_x + [step(2, "rec", "read", **{"return": "y"})]
+
+    [context] = run(app, [reuse(1, "reads", {}, workflow, saved_as=["", "y"])], [{"x": 5}])
+
+    assert context == {"x": 5, "y": 7.0}
+
+
+def test_its_steps_inside_still_use_the_names_they_save_as(app, recorder):
+    workflow = saves_x + [step(2, "rec", "dose", {"amount": "#x"})]
+
+    [context] = run(app, [reuse(1, "reads", {}, workflow, saved_as=["reading"])], [{}])
+
+    assert recorder.calls == [("read",), ("dose", 7.0)]
+    assert context == {"reading": 7.0}
+
+
+def test_a_workflow_reused_inside_another_hands_back_under_the_names_it_is_given(app, recorder):
+    middle = [
+        reuse(1, "reads", {}, saves_x, saved_as=["inner_x"]),
+        step(2, "rec", "dose", {"amount": "#inner_x"}),
+    ]
+
+    [context] = run(app, [reuse(1, "middle", {}, middle, saved_as=["outer_x"])], [{"x": 5}])
+
+    assert recorder.calls == [("read",), ("dose", 7.0)]
+    assert context == {"x": 5, "outer_x": 7.0}
+
+
+def test_run_once_for_a_batch_every_sample_gets_what_it_hands_back(app, recorder):
+    shared = reuse(1, "reads", {}, saves_x, saved_as=["reading"])
+    shared["batch_action"] = True
+
+    contexts = run(app, [shared], [{"x": 1}, {"x": 2}])
+
+    assert recorder.calls == [("read",)]
+    assert contexts == [{"x": 1, "reading": 7.0}, {"x": 2, "reading": 7.0}]
+
+
+def test_the_designer_offers_a_value_under_the_name_its_step_gives_it():
+    script = Script(name="outer", author="tester")
+    script.script_dict["script"] = [reuse(1, "reads", {}, saves_x + [step(2, "rec", "read", **{"return": "y"})],
+                                          saved_as=["x_2", ""])]
+
+    assert ScriptEditor(script).get_variables() == {"x_2": "function_output"}
+
+
+def test_a_step_saved_before_names_could_change_hands_back_every_value_as_it_is():
+    from ivoryos.parsers.returns import workflow_outputs
+
+    workflow = saves_x + [step(2, "rec", "read", **{"return": "y"}), step(3, "rec", "read", disabled=True,
+                                                                         **{"return": "z"})]
+
+    assert workflow_outputs({"workflow": workflow, "return": ""}) == [("x", "x"), ("y", "y")]
+    # one name typed in the single box such a step had, for a workflow with one value
+    assert workflow_outputs({"workflow": saves_x, "return": "reading"}) == [("x", "reading")]

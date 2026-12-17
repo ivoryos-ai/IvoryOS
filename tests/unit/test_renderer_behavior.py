@@ -66,8 +66,10 @@ def test_render_nested_script_lines_handles_workflows_properties_and_comments():
                 "workflows",
                 "child_workflow",
                 {"sample": "#sample", "label": "A"},
+                # the one value it saves, under the name typed for it
                 "child_result",
-                workflow=[action("comment", "comment", {"statement": "nested"}, id=1)],
+                workflow=[action("comment", "comment", {"statement": "nested"}, id=1),
+                          action("deck.heater", "read", {}, "reading", id=2)],
                 id=1,
             ),
             action("deck.heater", "temperature_(setter)", {"value": "#target"}, id=2),
@@ -348,4 +350,73 @@ def test_batch_mode_calls_it_once_per_sample_and_keeps_what_it_saves_in_the_samp
 
     compiled = ScriptRenderer(script).compile(batch=True)["script"]
 
-    assert "for param in param_list:\n\t\tamount = param['amount']\n\t\tparam.update(inner(amount=amount))" in compiled
+    assert ("for param in param_list:\n\t\tamount = param['amount']\n\t\treading = inner(amount=amount)['reading']"
+            "\n\t\tparam['reading'] = reading") in compiled
+
+
+def test_the_call_takes_each_value_out_under_the_name_its_step_gives_it():
+    """Renamed, so the calling workflow's x stays; and a value with no name is not taken."""
+    script = Script(name="Outer", author="tester")
+    script.script_dict["script"] = [
+        action("variable", "x", {"statement": 5}, id=1, arg_types={"statement": "int"}),
+        action("workflows", "inner", {}, ["x_2", "", "z"], id=2, workflow=[
+            action("deck.pump", "read", {}, "x", id=1),
+            action("deck.pump", "read", {}, "y", id=2),
+            action("deck.pump", "read", {}, "z", id=3),
+        ]),
+        action("deck.log", "write", {"text": "#x"}, id=3, arg_types={"text": "str"}),
+    ]
+
+    compiled = ScriptRenderer(script).compile()
+    namespace, calls = exported(script)
+    result = namespace["Outer"]()
+
+    assert "\t__ivoryos_result = inner()\n\tx_2 = __ivoryos_result['x']\n\tz = __ivoryos_result['z']\n" in compiled["script"]
+    assert calls[-1] == ("log.write", {"text": 5})
+    # it returns what it saves, as any workflow does
+    assert result == {"x_2": 7.0, "z": 7.0}
+
+
+def test_one_value_renamed_is_taken_out_of_the_call_under_its_new_name():
+    script = Script(name="Outer", author="tester")
+    script.script_dict["script"] = [
+        action("workflows", "inner", {}, ["reused_reading"], id=1, workflow=[
+            action("deck.pump", "read", {}, "reading", id=1),
+        ]),
+    ]
+
+    assert "reused_reading = inner()['reading']" in ScriptRenderer(script).compile()["script"]
+
+
+def test_in_batch_mode_a_renamed_value_goes_to_the_sample_under_its_new_name():
+    script = Script(name="Outer", author="tester")
+    script.script_dict["script"] = [
+        action("workflows", "inner", {}, ["first", "second"], id=1, workflow=[
+            action("deck.pump", "read", {}, "x", id=1),
+            action("deck.pump", "read", {}, "y", id=2),
+        ]),
+    ]
+
+    compiled = ScriptRenderer(script).compile(batch=True)["script"]
+
+    assert ("for param in param_list:\n\t\t__ivoryos_result = inner()\n\t\tfirst = __ivoryos_result['x']"
+            "\n\t\tsecond = __ivoryos_result['y']\n\t\tparam['first'] = first\n\t\tparam['second'] = second") in compiled
+
+
+def test_a_workflow_reused_inside_another_hands_back_what_it_renames():
+    inner = [action("deck.pump", "read", {}, "reading", id=1)]
+    middle = [
+        action("workflows", "inner", {}, ["inner_reading"], id=1, workflow=inner),
+        action("deck.pump", "dose", {"amount": "#inner_reading"}, id=2, arg_types={"amount": "float"}),
+    ]
+    script = Script(name="Outer", author="tester")
+    script.script_dict["script"] = [
+        action("workflows", "middle", {}, ["outer_reading"], id=1, workflow=middle),
+    ]
+
+    compiled = ScriptRenderer(script).compile()
+    namespace, calls = exported(script)
+
+    assert "return {'inner_reading':inner_reading,}" in compiled["workflows"]
+    assert namespace["Outer"]() == {"outer_reading": 7.0}
+    assert calls == [("pump.read", {}), ("pump.dose", {"amount": 7.0})]

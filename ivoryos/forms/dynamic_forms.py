@@ -20,7 +20,7 @@ from ivoryos.script.compatibility import check_action, current_reference
 from ivoryos.runtime.state import GlobalState
 
 from ivoryos.parsers.introspection import get_return_type
-from ivoryos.parsers.returns import saved_names
+from ivoryos.parsers.returns import saved_names, workflow_outputs
 from ivoryos.parsers.structured_types import (
     find_structured_type, format_structured_value, has_variables, is_dict_annotation, is_list_annotation,
     is_set_annotation, is_tuple_annotation, is_variable, load_structured_type, parse_structured_value, render_python,
@@ -1141,7 +1141,9 @@ def create_form_from_action(action: dict, script=None, design=True):
         if "batch_action" in action or instrument in ['wait']:
             batch_action = BooleanField(label='run once per batch', default=bool(action.get("batch_action", False)))
             setattr(DynamicForm, BATCH_ACTION_FIELD, batch_action)
-        if isinstance(save_as, list):
+        if instrument == 'workflows' and isinstance(action.get("workflow"), list):
+            _add_output_fields(DynamicForm, saved_names(action["workflow"]), dict(workflow_outputs(action)))
+        elif isinstance(save_as, list):
             return_format = action.get("return_format", {})
             return_types = return_format.get("types") or []
             for index, value in enumerate(save_as):
@@ -1301,6 +1303,18 @@ def get_method_from_workflow(function_string, func_name=None):
     return next(iter(defined.values()))
 
 
+def _add_output_fields(form_class, outputs, names):
+    """One box per value a reused workflow hands back, ``return_0``, ``return_1``... in the order of ``outputs``.
+
+    Each holds the name the value is saved as where the workflow is reused, from ``names``: its own name
+    unless renamed, which keeps a value of the same name there, and empty to leave the value out.
+    """
+    for index, output in enumerate(outputs):
+        field = StringField(label=f"Save {output} as", default=names.get(output, ""),
+                            render_kw={"placeholder": "Not saved", "title": f"The name {output} is saved as here"})
+        setattr(form_class, f'return_{index}', field)
+
+
 def create_workflow_forms(script, autofill: bool = False, design: bool = False):
     workflow_forms = {}
     functions = {}
@@ -1347,9 +1361,8 @@ def create_workflow_forms(script, autofill: bool = False, design: bool = False):
             hidden_method_name = HiddenField(name=WORKFLOW_NAME_FIELD, description=f"{workflow.description}",
                                              render_kw={"value": f'{workflow.name}'})
             if design:
-                # if workflow.return_values:
-                #     return_value = StringField(label='Save value as', render_kw={"placeholder": "Optional"})
-                #     setattr(form_class, 'return', return_value)
+                outputs = saved_names(workflow.script_dict.get('script', []))
+                _add_output_fields(form_class, outputs, {name: name for name in outputs})
                 batch_action = BooleanField(label='run once per batch', render_kw={"placeholder": "Optional"})
                 setattr(form_class, BATCH_ACTION_FIELD, batch_action)
             setattr(form_class, WORKFLOW_NAME_FIELD, hidden_method_name)
@@ -1464,11 +1477,6 @@ def _nesting(actions):
     return nesting
 
 
-def _workflow_return_names(steps):
-    """Ordered unique output variable names saved by an embedded sub-workflow's steps."""
-    return saved_names(steps)
-
-
 def _action_button(action: dict, variables: dict, reference=None):
     """
     Creates action button for one action
@@ -1513,7 +1521,11 @@ def _action_button(action: dict, variables: dict, reference=None):
         statement = "" if raw_stmt is None else str(raw_stmt)
     else:
         # regular action or utility step (wait, pause, comment, input)
-        return_target = ScriptEditor._format_return_target(action.get('return'))
+        if instrument == 'workflows' and isinstance(action.get("workflow"), list):
+            # the names it hands its values back under
+            return_target = ", ".join(outside for _, outside in workflow_outputs(action))
+        else:
+            return_target = ScriptEditor._format_return_target(action.get('return'))
         prefix = f"{return_target} = " if return_target else ""
         action_text = f"{instrument.split('.')[-1] if instrument.startswith('deck') else instrument}.{action['action']}"
         arg_string = ""
@@ -1582,8 +1594,6 @@ def _action_button(action: dict, variables: dict, reference=None):
             elif instrument == 'workflows':
                 instrument_display = "workflow"
                 instrument_kind = "workflow"
-                if not return_target and isinstance(action.get("workflow"), list):
-                    return_target = ", ".join(_workflow_return_names(action["workflow"]))
             else:
                 instrument_display = instrument
                 instrument_kind = "deck"

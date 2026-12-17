@@ -611,6 +611,32 @@ def test_a_step_opens_in_a_pop_up_with_save_and_cancel(auth, test_deck):
     assert 'list="step_variables"' in body
 
 
+def test_each_value_a_reused_workflow_hands_back_can_be_renamed_in_its_step(auth, test_deck):
+    script = Script(author='testuser')
+    ScriptEditor(script).add_action({
+        'instrument': 'workflows', 'action': 'inner', 'args': {}, 'return': '', 'arg_types': {},
+        'workflow': [
+            {'id': 1, 'uuid': 1, 'instrument': 'deck.dummy', 'action': 'int_method', 'args': {'arg': 1},
+             'return': 'x', 'arg_types': {'arg': 'int'}},
+            {'id': 2, 'uuid': 2, 'instrument': 'deck.dummy', 'action': 'int_method', 'args': {'arg': 2},
+             'return': 'y', 'arg_types': {'arg': 'int'}},
+        ],
+    })
+    with auth.application.app_context():
+        post_script_for_user('testuser', script, draft_id=session_draft_id(auth))
+        uuid = get_script_for_user('testuser', session_draft_id(auth)).script_dict['script'][0]['uuid']
+
+    form = auth.get(f'/ivoryos/draft/steps/{uuid}').get_data(as_text=True)
+    canvas = auth.post(f'/ivoryos/draft/steps/{uuid}', data={'return_0': 'x_2', 'return_1': ''}).get_data(as_text=True)
+
+    assert 'Save x as' in form and 'Save y as' in form
+    with auth.application.app_context():
+        draft = get_script_for_user('testuser', session_draft_id(auth))
+    assert draft.script_dict['script'][0]['return'] == ['x_2', '']
+    assert ScriptEditor(draft).get_variables() == {'x_2': 'function_output'}
+    assert 'x_2 = workflows.inner' in canvas
+
+
 def test_running_config_table_can_be_read_and_edited(auth, monkeypatch):
     """
     GIVEN a config run in progress, with its first row running

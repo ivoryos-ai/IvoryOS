@@ -15,8 +15,9 @@
                     {% for field in form %}
                         {% if field.type not in ['CSRFTokenField', 'HiddenField'] and field.name != 'return' and field.name
                         != 'ivoryos_batch_action' %}
+                            {# a name to save a value as (return_0, return_1...) is shown as written #}
                             <div class="input-group mb-3">
-                                <label class="input-group-text">{{ field.label.text | format_name }}
+                                <label class="input-group-text">{{ field.label.text if field.name.startswith('return_') and field.name[7:].isdigit() else field.label.text | format_name }}
                                     {% if field.flags.required %}
                                         <span class="text-danger ms-1">*</span>
                                     {% endif %}

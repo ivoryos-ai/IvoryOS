@@ -97,6 +97,28 @@ def test_create_form_from_action_preserves_arg_order_and_return_fields(app):
     assert form.return_0.render_kw["placeholder"] == "float"
 
 
+def test_a_reused_workflows_step_has_a_box_for_each_value_it_hands_back(app):
+    """Filled with the name each value is saved as now: its own, a new one, or none."""
+    action = {
+        "id": 3, "uuid": 30, "instrument": "workflows", "action": "inner",
+        "args": {}, "arg_types": {}, "return": ["x_2", ""],
+        "workflow": [
+            {"id": 1, "uuid": 1, "instrument": "deck.pump", "action": "read", "args": {}, "return": "x"},
+            {"id": 2, "uuid": 2, "instrument": "deck.pump", "action": "read", "args": {}, "return": "y"},
+        ],
+    }
+
+    with app.app_context():
+        form = create_form_from_action(action, script=Script(author="tester"), design=True)
+        legacy = create_form_from_action(dict(action, **{"return": ""}), script=Script(author="tester"), design=True)
+
+    assert (form.return_0.label.text, form.return_0.data) == ("Save x as", "x_2")
+    assert (form.return_1.label.text, form.return_1.data) == ("Save y as", "")
+    assert "return" not in form._fields
+    # a step saved before the boxes: every value under its own name
+    assert (legacy.return_0.data, legacy.return_1.data) == ("x", "y")
+
+
 def test_batch_action_parameter_is_not_shadowed_by_batch_toggle(app):
     """
     A method parameter literally named `batch_action` must keep its own field
@@ -156,6 +178,24 @@ def test_workflow_variable_named_workflow_name_is_not_shadowed(app, init_databas
     assert "workflow_name" in form._fields
     assert form._fields["workflow_name"].type != "HiddenField"
     assert form[WORKFLOW_NAME_FIELD].type == "HiddenField"
+
+
+def test_reusing_a_workflow_offers_each_value_it_saves_under_its_own_name(app, init_database):
+    from ivoryos.models import Script as ScriptModel, db
+
+    registered = ScriptModel(author="tester", name="reads", deck="mydeck", registered=True)
+    registered.script_dict["script"] = [
+        {"id": 1, "uuid": 1, "instrument": "deck.pump", "action": "read", "args": {}, "return": "x"},
+        {"id": 2, "uuid": 2, "instrument": "deck.pump", "action": "read", "args": {}, "return": ["y", ""]},
+    ]
+    db.session.add(registered)
+    db.session.commit()
+
+    _functions, forms = create_workflow_forms(Script(author="tester", name="draft", deck="mydeck"), design=True)
+
+    form = list(forms.values())[0]
+    assert [(form[name].label.text, form[name].data) for name in ("return_0", "return_1")] == [
+        ("Save x as", "x"), ("Save y as", "y")]
 
 
 def test_create_all_builtin_forms_exposes_expected_controls(app):

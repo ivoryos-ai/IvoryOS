@@ -34,6 +34,94 @@ function toggleCodeOverlay(state = null) {
     });
 }
 
+// The code panel's width. It is dragged at the panel's left edge, kept in this browser for the next visit,
+// and never more than the canvas's width, so the toolbox stays in sight. It is set on the page rather than
+// on the panel, which is drawn again with the canvas each time a step changes.
+const CODE_PANEL_WIDTH_KEY = "ivoryos.codePanelWidth";
+const CODE_PANEL_FILLED_KEY = "ivoryos.codePanelFilled";
+const CODE_PANEL_DEFAULT_WIDTH = 400;
+const CODE_PANEL_MIN_WIDTH = 280;
+const CODE_PANEL_KEY_STEP = 40;
+
+function codePanelMaxWidth() {
+    // the panel keeps to the right of the page, so it reaches as far left as the canvas does
+    const canvas = document.getElementById("canvas-wrapper");
+    const right = document.documentElement.clientWidth;
+    const left = canvas ? canvas.getBoundingClientRect().left : 0;
+    return Math.max(CODE_PANEL_MIN_WIDTH, Math.floor(right - left));
+}
+
+function codePanelWidth() {
+    const saved = parseInt(localStorage.getItem(CODE_PANEL_WIDTH_KEY), 10);
+    return Number.isFinite(saved) ? saved : CODE_PANEL_DEFAULT_WIDTH;
+}
+
+function codePanelFilled() {
+    return localStorage.getItem(CODE_PANEL_FILLED_KEY) === "true";
+}
+
+// The width kept, or the canvas's, within what the window has room for
+function shownCodePanelWidth() {
+    const max = codePanelMaxWidth();
+    return codePanelFilled() ? max : Math.min(Math.max(codePanelWidth(), CODE_PANEL_MIN_WIDTH), max);
+}
+
+function applyCodePanelSize() {
+    const root = document.documentElement;
+    root.style.setProperty("--code-panel-width", shownCodePanelWidth() + "px");
+    root.style.setProperty("--code-panel-max-width", codePanelMaxWidth() + "px");
+    root.classList.toggle("code-panel-filled", codePanelFilled());
+}
+
+function setCodePanelWidth(width) {
+    const max = codePanelMaxWidth();
+    width = Math.round(Math.min(Math.max(width, CODE_PANEL_MIN_WIDTH), max));
+    localStorage.setItem(CODE_PANEL_WIDTH_KEY, String(width));
+    localStorage.setItem(CODE_PANEL_FILLED_KEY, "false");
+    applyCodePanelSize();
+}
+
+// Across the whole canvas, or back to the width it had
+function toggleCodePanelSize() {
+    localStorage.setItem(CODE_PANEL_FILLED_KEY, codePanelFilled() ? "false" : "true");
+    applyCodePanelSize();
+}
+
+document.addEventListener("pointerdown", event => {
+    const handle = event.target.closest(".code-overlay-resizer");
+    if (!handle || event.button !== 0) return;
+    event.preventDefault();
+    const overlay = handle.closest(".code-overlay");
+    const right = overlay.getBoundingClientRect().right;
+    overlay.classList.add("resizing");
+    handle.setPointerCapture(event.pointerId);
+    const move = moveEvent => setCodePanelWidth(right - moveEvent.clientX);
+    const end = () => {
+        overlay.classList.remove("resizing");
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", end);
+        handle.removeEventListener("pointercancel", end);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+});
+
+document.addEventListener("dblclick", event => {
+    if (event.target.closest(".code-overlay-resizer")) toggleCodePanelSize();
+});
+
+document.addEventListener("keydown", event => {
+    const handle = event.target.closest && event.target.closest(".code-overlay-resizer");
+    if (!handle || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    event.preventDefault();
+    // the panel grows to the left
+    setCodePanelWidth(shownCodePanelWidth() + (event.key === "ArrowLeft" ? CODE_PANEL_KEY_STEP : -CODE_PANEL_KEY_STEP));
+});
+
+window.addEventListener("resize", applyCodePanelSize);
+applyCodePanelSize();
+
 
 function setScriptPhase(stype) {
     // console.log("Setting editing type to", stype);

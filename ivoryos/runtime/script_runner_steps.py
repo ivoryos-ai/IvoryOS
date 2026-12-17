@@ -10,7 +10,7 @@ from ivoryos.utils.enums import setter_annotation, to_members
 from ivoryos.runtime.runner_runtime import HumanInterventionRequired, ensure_deck, global_state, pause
 from ivoryos.models import WorkflowStep, db
 from ivoryos.parsers.structured_types import substitute_variables, to_containers
-from ivoryos.parsers.returns import saved_names, store_return_value
+from ivoryos.parsers.returns import store_return_value, workflow_outputs
 from ivoryos.parsers.serialize import sanitize_for_json
 from ivoryos.utils.compat import to_thread
 from ivoryos.utils.decorators import BUILDING_BLOCKS
@@ -97,8 +97,8 @@ class ScriptRunnerStepMixin:
                 await self._execute_variable_batched(step, scopes, phase_id=phase_id, step_index=action_id,
                                                      section_name=section_name)
             elif instrument == "workflows":
-                # A reused workflow runs in a scope of its own, as a function does: only the values its steps
-                # save leave it. They reach the sample's context as each step saves them, as any step's do.
+                # A reused workflow runs in a scope of its own, as a function does: what its steps save stays
+                # there until it ends, and then the values come back under the names its step gives them.
                 workflow_steps = validate_and_nest_control_flow(step.get("workflow", []))
                 if workflow_steps:
                     if self.socketio:
@@ -107,14 +107,14 @@ class ScriptRunnerStepMixin:
                     # its arguments, read where the step is: inside another reused workflow, from that one's scope
                     workflow_contexts = [self._substitute_params(step.get("args", {}), scope) for scope in scopes]
                     if step.get("batch_action", False):
+                        # once for the batch: every sample gets what it hands back
                         self._emit_batch_progress(contexts[0], shared=len(contexts) > 1)
-                        before = dict(contexts[0])
                         self._shared_step_depth += 1
                         try:
                             await self._execute_steps_batched(workflow_steps, [contexts[0]], arg_contexts=[workflow_contexts[0]], phase_id=phase_id, section_name=f"{section_name}-{action_id-1}")
                         finally:
                             self._shared_step_depth -= 1
-                        self._broadcast_shared_values(contexts, before)
+                        workflow_contexts = [workflow_contexts[0]] * len(scopes)
 
                     else:
                         for context, workflow_context in zip(contexts, workflow_contexts):
@@ -122,11 +122,11 @@ class ScriptRunnerStepMixin:
                             await self._execute_steps_batched(workflow_steps, [context], arg_contexts=[workflow_context], phase_id=phase_id,
                                                               section_name=f"{section_name}-{action_id - 1}")
 
-                    if arg_contexts is not None:
-                        # reused inside another workflow: its return values become that one's, as a call's would
-                        names = saved_names(step.get("workflow", []))
-                        for scope, workflow_context in zip(scopes, workflow_contexts):
-                            scope.update({name: workflow_context[name] for name in names if name in workflow_context})
+                    # back to the sample, or, inside another reused workflow, to that one's scope
+                    outputs = workflow_outputs(step)
+                    for scope, workflow_context in zip(scopes, workflow_contexts):
+                        scope.update({outside: workflow_context[inside] for inside, outside in outputs
+                                      if inside in workflow_context})
 
             else:
                 # Regular action - check if batch
@@ -266,6 +266,10 @@ class ScriptRunnerStepMixin:
         def collect(block):
             for inner in block:
                 if inner.get("disabled", False):
+                    continue
+                if isinstance(inner.get("workflow"), list):
+                    # a reused workflow's step saves what it hands back
+                    names.extend(outside for _, outside in workflow_outputs(inner))
                     continue
                 saved = inner.get("return")
                 names.extend(name for name in (saved if isinstance(saved, list) else [saved]) if name)
@@ -479,7 +483,8 @@ class ScriptRunnerStepMixin:
                         # Store return value if specified
                 return_var = step.get("return", "")
                 if return_var and result is not None:
-                    store_return_value(context, arg_contexts, return_var, result)
+                    # inside a reused workflow, to its scope only, until the workflow hands it back
+                    store_return_value(context if arg_contexts is None else None, arg_contexts, return_var, result)
 
             except HumanInterventionRequired as e:
                 self.logger.warning(f"Human intervention required: {e}")

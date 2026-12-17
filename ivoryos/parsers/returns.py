@@ -29,7 +29,11 @@ def extract_return_variables(form_data, validate_function_name=None):
 
 
 def store_return_value(context, arg_contexts, return_var, result):
-    """Store a function result in the script context, supporting tuple item saves."""
+    """Store a function result in the script context, supporting tuple item saves.
+
+    ``context`` is None inside a reused workflow: what its steps save stays in its scope, ``arg_contexts``,
+    until it hands the values back.
+    """
     if not return_var or result is None:
         return
 
@@ -44,7 +48,8 @@ def store_return_value(context, arg_contexts, return_var, result):
                     f"Cannot save return value {index} as '{name}'; result is not indexable at that position."
                 )
             value = safe_dump(value)
-            context[name] = value
+            if context is not None:
+                context[name] = value
             if arg_contexts is not None:
                 if isinstance(arg_contexts, list):
                     for arg_context in arg_contexts:
@@ -54,7 +59,8 @@ def store_return_value(context, arg_contexts, return_var, result):
         return
 
     result = safe_dump(result)
-    context[return_var] = result
+    if context is not None:
+        context[return_var] = result
     if arg_contexts is not None:
         if isinstance(arg_contexts, list):
             for arg_context in arg_contexts:
@@ -64,7 +70,7 @@ def store_return_value(context, arg_contexts, return_var, result):
 
 
 def saved_names(steps):
-    """The names steps save their return values as, in order, those of a workflow reused in them included.
+    """The names steps save their return values as, in order, those a workflow reused in them hands back included.
 
     These are what a reused workflow hands back to the workflow that calls it.
     """
@@ -73,8 +79,28 @@ def saved_names(steps):
         # a disabled step does not run, so saves nothing
         if not isinstance(step, dict) or step.get("disabled", False):
             continue
+        if isinstance(step.get("workflow"), list):
+            names.extend(outside for _, outside in workflow_outputs(step))
+            continue
         saved = step.get("return")
         names.extend(name for name in (saved if isinstance(saved, list) else [saved]) if name)
-        if isinstance(step.get("workflow"), list):
-            names.extend(saved_names(step["workflow"]))
     return list(dict.fromkeys(names))
+
+
+def workflow_outputs(step):
+    """``(name inside, name outside)`` for each value a reused workflow's step hands back, in order.
+
+    The workflow's own steps save the values, and its step names them for the workflow that calls it: the
+    step's ``return`` holds one name per value, in the order ``saved_names`` gives them, and an empty one
+    leaves that value out. A step saved before that, whose ``return`` is empty, hands every value back
+    under its own name.
+    """
+    inside = saved_names(step.get("workflow"))
+    saved = step.get("return")
+    if isinstance(saved, list) and len(saved) == len(inside):
+        return [(name, outside.strip()) for name, outside in zip(inside, saved)
+                if isinstance(outside, str) and outside.strip()]
+    if isinstance(saved, str) and saved.strip() and len(inside) == 1:
+        # one name typed in the single box the step had before
+        return [(inside[0], saved.strip())]
+    return [(name, name) for name in inside]

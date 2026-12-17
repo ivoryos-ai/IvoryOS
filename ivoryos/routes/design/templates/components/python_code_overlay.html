@@ -5,9 +5,11 @@
     right: 0;
     top: 180px;
     height: calc(100vh - 180px);
-    width: 400px;
+    /* set by ui_state.js: dragged at the left edge, at most the canvas's width */
+    width: var(--code-panel-width, 400px);
+    max-width: var(--code-panel-max-width, 100vw);
     z-index: 1000;
-    transition: transform 0.3s ease;
+    transition: transform 0.3s ease, width 0.2s ease;
     transform: translateX(100%);
     display: flex;
     flex-direction: column;
@@ -21,18 +23,65 @@
 .code-overlay.show {
     transform: translateX(0);
 }
+/* the width follows the pointer while it is dragged */
+.code-overlay.resizing {
+    transition: none;
+    user-select: none;
+}
+.code-overlay-resizer {
+    position: absolute;
+    left: -4px;
+    top: 0;
+    bottom: 0;
+    width: 8px;
+    cursor: ew-resize;
+    z-index: 1;
+    touch-action: none;
+}
+.code-overlay-resizer::after {
+    content: "";
+    position: absolute;
+    left: 3px;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: transparent;
+    transition: background-color 0.15s ease;
+}
+.code-overlay-resizer:hover::after,
+.code-overlay-resizer:focus-visible::after,
+.code-overlay.resizing .code-overlay-resizer::after {
+    background: var(--bs-teal, #20c997);
+}
+.code-overlay-resizer:focus-visible {
+    outline: none;
+}
+/* one of the two icons, by whether the panel fills the canvas */
+.code-panel-shrink,
+.code-panel-filled .code-panel-fill {
+    display: none;
+}
+.code-panel-filled .code-panel-shrink {
+    display: inline-block;
+}
 </style>
 
-{% if session.get('show_code') %}
-<div id="pythonCodeOverlay" class="code-overlay bg-light border-start show">
-{% else %}
-<div id="pythonCodeOverlay" class="code-overlay bg-light border-start">
-{% endif %}
+<div id="pythonCodeOverlay" class="code-overlay bg-light border-start{{ ' show' if session.get('show_code') }}">
+    {# drag, or the arrow keys, to resize; double-click to fill the canvas #}
+    <div class="code-overlay-resizer" role="separator" aria-orientation="vertical" tabindex="0"
+         aria-label="Resize the code panel" title="Drag to resize, double-click to fill the canvas"></div>
     <div class="overlay-header d-flex justify-content-between align-items-center px-3 py-2 border-bottom">
         <strong>Python Code</strong>
-        <button class="btn btn-sm btn-outline-secondary" onclick="toggleCodeOverlay()">
-            <i class="bi bi-x-lg"></i>
-        </button>
+        <div class="d-flex gap-1">
+            <button type="button" id="codePanelSizeButton" class="btn btn-sm btn-outline-secondary"
+                    onclick="toggleCodePanelSize()" title="Fill the canvas, or go back" aria-label="Fill the canvas, or go back">
+                <i class="bi bi-arrows-angle-expand code-panel-fill"></i>
+                <i class="bi bi-arrows-angle-contract code-panel-shrink"></i>
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleCodeOverlay()" aria-label="Close">
+                <i class="bi bi-x-lg"></i>
+            </button>
+        </div>
     </div>
     <div class="overlay-content p-3">
         <!-- Top toggles (Single / Batch) -->
