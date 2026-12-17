@@ -1463,6 +1463,22 @@ def _nesting(actions):
     return nesting
 
 
+def _workflow_return_names(steps):
+    """Ordered unique output variable names saved by an embedded sub-workflow's steps."""
+    names = []
+    for step in steps or []:
+        if not isinstance(step, dict) or step.get("disabled", False):
+            continue
+        for name in ScriptEditor._return_names(step.get("return")):
+            if name not in names:
+                names.append(name)
+        if isinstance(step.get("workflow"), list):
+            for name in _workflow_return_names(step["workflow"]):
+                if name not in names:
+                    names.append(name)
+    return names
+
+
 def _action_button(action: dict, variables: dict, reference=None):
     """
     Creates action button for one action
@@ -1470,6 +1486,8 @@ def _action_button(action: dict, variables: dict, reference=None):
     :param variables: created variable dict
     :param reference: DeckReference to check the step against
     """
+    instrument = action['instrument']
+    batch_action = bool(action.get("batch_action", False))
     style = {
         "repeat": "background-color: lightsteelblue",
         "if": "background-color: mistyrose",
@@ -1477,19 +1495,37 @@ def _action_button(action: dict, variables: dict, reference=None):
         "pause": "background-color: palegoldenrod",
         "comment": "background-color: lightgoldenrodyellow",
         "input": "background-color: lightcyan",
-    }.get(action['instrument'], "")
+    }.get(instrument, "")
     if not style:
-        style = "background-color: thistle" if 'batch_action' in action and action["batch_action"] else ""
+        style = "background-color: thistle" if batch_action else ""
 
-    if action['instrument'] in ['if', 'while', 'repeat']:
-        text = f"{action['action']} {action['args'].get('statement', '')}"
-    elif action['instrument'] in ('variable', 'math_variable'):
-        text = f"{action['action']} = {action['args'].get('statement')}"
+    kind = "action"
+    instrument_display = instrument
+    instrument_kind = "deck"
+    operation = action['action']
+    statement = ""
+    params = []
+    raw_args = ""
+    return_target = ""
+
+    if instrument in ['if', 'while', 'repeat']:
+        raw_stmt = action['args'].get('statement', '') if isinstance(action.get('args'), dict) else ''
+        text = f"{action['action']} {raw_stmt}"
+        kind = "control"
+        instrument_kind = "meta"
+        statement = "" if raw_stmt is None else str(raw_stmt)
+    elif instrument in ('variable', 'math_variable'):
+        raw_stmt = action['args'].get('statement') if isinstance(action.get('args'), dict) else action.get('args')
+        text = f"{action['action']} = {raw_stmt}"
+        kind = "variable"
+        instrument_display = "math" if instrument == "math_variable" else "var"
+        instrument_kind = "meta"
+        statement = "" if raw_stmt is None else str(raw_stmt)
     else:
-        # regular action button
+        # regular action or utility step (wait, pause, comment, input)
         return_target = ScriptEditor._format_return_target(action.get('return'))
         prefix = f"{return_target} = " if return_target else ""
-        action_text = f"{action['instrument'].split('.')[-1] if action['instrument'].startswith('deck') else action['instrument']}.{action['action']}"
+        action_text = f"{instrument.split('.')[-1] if instrument.startswith('deck') else instrument}.{action['action']}"
         arg_string = ""
         if action['args']:
             if type(action['args']) is dict:
@@ -1503,27 +1539,81 @@ def _action_button(action: dict, variables: dict, reference=None):
                 for argument_name in arg_order:
                     argument_data = action['args'].get(argument_name)
                     structured_type = find_structured_type(arg_types.get(argument_name))
+                    param_kind = "literal"
                     if (structured_type is not None and isinstance(argument_data, (dict, list))
                             and not _is_output_reference(argument_data)):
                         # a dict as its (shortened) literal, #variables as bare names
                         value = render_python(argument_data, load_structured_type(structured_type))
                         value = value if len(value) <= 60 else value[:57] + "..."
+                        if has_variables(argument_data):
+                            param_kind = "var"
                     elif isinstance(argument_data, dict):
                         if not argument_data:
                             value = argument_data  # Keep the original value if not a dict
                         else:
                             value = next(iter(argument_data))  # Extract the first key if it's a dict
                             # show warning color for variable calling when there is no definition
-
-                            style = "background-color: khaki" if argument_data.get(value) == "function_output" and value not in variables.keys() else ""
+                            if argument_data.get(value) == "function_output":
+                                if value not in variables.keys():
+                                    style = "background-color: khaki"
+                                    param_kind = "missing"
+                                else:
+                                    param_kind = "output"
                     else:
                         value = argument_data  # Keep the original value if not a dict
+                        if isinstance(argument_data, str) and argument_data.startswith("#"):
+                            param_kind = "var"
                     arg_list.append(f"{argument_name} = {value}")  # Format the key-value pair
+                    display_value = '""' if value == "" else str(value)
+                    params.append({"name": argument_name, "value": display_value, "kind": param_kind})
                 arg_string = "(" + ", ".join(arg_list) + ")"
             else:
                 arg_string = f"= {action['args']}"
+                raw_args = arg_string
         text = f"{prefix}{action_text}  {arg_string}"
+
+        if instrument in ('wait', 'pause', 'comment', 'input'):
+            kind = "utility"
+            instrument_kind = "meta"
+            operation = ""
+            raw_stmt = action['args'].get('statement', '') if isinstance(action.get('args'), dict) else action.get('args', '')
+            statement = "" if raw_stmt is None else str(raw_stmt)
+            if instrument == 'input':
+                return_target = return_target or action.get('action', '')
+            else:
+                return_target = ""
+        else:
+            if instrument.startswith('deck.'):
+                instrument_display = instrument.split('.')[-1]
+                instrument_kind = "deck"
+            elif instrument.startswith('blocks.'):
+                instrument_display = instrument.split('.')[-1]
+                instrument_kind = "block"
+            elif instrument == 'workflows':
+                instrument_display = "workflow"
+                instrument_kind = "workflow"
+                if not return_target and isinstance(action.get("workflow"), list):
+                    return_target = ", ".join(_workflow_return_names(action["workflow"]))
+            else:
+                instrument_display = instrument
+                instrument_kind = "deck"
+
     issues = check_action(action, reference)
-    return dict(label=text, style=style, uuid=action["uuid"], id=action["id"],
-                instrument=action['instrument'], disabled=action.get('disabled', False),
-                issues=issues)
+    return dict(
+        label=text,
+        style=style,
+        uuid=action["uuid"],
+        id=action["id"],
+        instrument=instrument,
+        disabled=action.get('disabled', False),
+        issues=issues,
+        kind=kind,
+        instrument_display=instrument_display,
+        instrument_kind=instrument_kind,
+        operation=operation,
+        statement=statement,
+        params=params,
+        raw_args=raw_args,
+        return_target=return_target,
+        batch_action=batch_action,
+    )

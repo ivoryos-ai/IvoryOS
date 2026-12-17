@@ -69,3 +69,8 @@ version = {attr = "ivoryos.version.__version__"}
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv]
+# Core ivoryos supports Python >=3.7, while optional extras (e.g. [doc], [optimizers])
+# require Python >=3.10. Limit uv's universal resolution accordingly.
+environments = ["python_version >= '3.10'"]
