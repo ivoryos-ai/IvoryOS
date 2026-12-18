@@ -107,7 +107,7 @@ def test_a_run_that_leaves_an_input_unset_is_not_started(auth, test_deck, monkey
 
     body = auth.post('/ivoryos/executions/config', data={'repeat': '1', 'batch_size': '1'},
                      follow_redirects=True).get_data(as_text=True)
-    assert "&#39;volume&#39; has no value: no step in the workflow sets it" in body
+    assert "&#39;volume&#39; has no value: the workflow reads it before any step sets it" in body
     refused = auth.post('/ivoryos/executions/config', json={'repeat': 1}, headers=json_headers)
     assert refused.status_code == 400
     refused = auth.post('/ivoryos/executions/config', json={'kwargs': [{'volume': 1}, {'other': 1}]},
@@ -121,6 +121,29 @@ def test_a_run_that_leaves_an_input_unset_is_not_started(auth, test_deck, monkey
     assert auth.post('/ivoryos/executions/config', json={'kwargs': [{'volume': 5}]},
                      headers=json_headers).status_code == 200
     assert started
+
+
+def test_a_run_is_not_started_when_a_step_reads_an_input_a_later_step_sets(auth, test_deck, monkeypatch):
+    from ivoryos.routes.execute import execute as execute_module
+
+    run_script = MagicMock(return_value='queued')
+    monkeypatch.setattr(execute_module.runner, 'run_script', run_script)
+    # step 1 reads #volume; step 2 sets it, too late for step 1
+    script = Script(author='testuser')
+    editor = ScriptEditor(script)
+    editor.add_action({'instrument': 'deck.dummy', 'action': 'float_method',
+                       'args': {'arg': '#volume'}, 'return': '', 'arg_types': {'arg': 'float'}})
+    editor.add_variable('5', 'volume', 'float')
+    with auth.application.app_context():
+        post_script_for_user('testuser', script, draft_id=session_draft_id(auth))
+
+    page = auth.get('/ivoryos/executions/config').get_data(as_text=True)
+    # the execution page's config table has a column for it
+    assert 'var configColumns = ["volume"]' in page
+    body = auth.post('/ivoryos/executions/config', data={'repeat': '1', 'batch_size': '1'},
+                     follow_redirects=True).get_data(as_text=True)
+    assert "&#39;volume&#39; has no value: the workflow reads it before any step sets it" in body
+    run_script.assert_not_called()
 
 
 def test_the_designer_shows_a_fields_unit_and_range(auth, test_deck, limits):
