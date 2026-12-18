@@ -234,8 +234,8 @@ def test_a_reused_workflow_is_a_function_of_its_own_that_its_step_calls():
 
     assert list(compiled) == ["workflows", "script"]
     assert "def inner(choice: Optional[RenderChoice], label: str, position: tuple, amount: float, count: int):" in compiled["workflows"]
-    assert "return {'dosed':dosed,}" in compiled["workflows"]
-    assert ("dosed = inner(choice=RenderChoice.A, label=\"it's\", position=(1.5, 2.5), amount=amount, count=2)['dosed']"
+    assert compiled["workflows"].splitlines()[-1].strip() == "return dosed"
+    assert ("dosed = inner(choice=RenderChoice.A, label=\"it's\", position=(1.5, 2.5), amount=amount, count=2)\n"
             in compiled["script"])
     # nothing of it is written into the calling function
     assert "choice = " not in compiled["script"]
@@ -273,8 +273,8 @@ def test_the_export_hands_back_a_reused_workflows_variables_but_not_its_argument
     namespace["Outer"]()
 
     compiled = ScriptRenderer(script).compile()
-    assert "return {'note':note,}" in compiled["workflows"]
-    assert "note = warm(amount=5)['note']" in compiled["script"]
+    assert compiled["workflows"].splitlines()[-1].strip() == "return note"
+    assert "note = warm(amount=5)\n" in compiled["script"]
     assert calls == [("pump.dose", {"amount": 5}), ("pump.dose", {"amount": 1}), ("log.write", {"text": "inner"})]
 
 
@@ -354,7 +354,7 @@ def test_batch_mode_calls_it_once_per_sample_and_keeps_what_it_saves_in_the_samp
 
     compiled = ScriptRenderer(script).compile(batch=True)["script"]
 
-    assert ("for param in param_list:\n\t\tamount = param['amount']\n\t\treading = inner(amount=amount)['reading']"
+    assert ("for param in param_list:\n\t\tamount = param['amount']\n\t\treading = inner(amount=amount)"
             "\n\t\tparam['reading'] = reading") in compiled
 
 
@@ -375,8 +375,9 @@ def test_the_call_takes_each_value_out_under_the_name_its_step_gives_it():
     namespace, calls = exported(script)
     result = namespace["Outer"]()
 
-    assert ("\t__ivoryos_result = inner()\n\tx_2 = __ivoryos_result['x']\n\ty = __ivoryos_result['y']"
-            "\n\tz = __ivoryos_result['z']\n") in compiled["script"]
+    # the values come back as plain values, unpacked in the order the function returns them
+    assert compiled["workflows"].splitlines()[-1].strip() == "return x, y, z"
+    assert "\tx_2, y, z = inner()\n" in compiled["script"]
     assert calls[-1] == ("log.write", {"text": 5})
     # it returns what it saves, as any workflow does
     assert result == {"x_2": 7.0, "y": 7.0, "z": 7.0}
@@ -390,7 +391,7 @@ def test_one_value_renamed_is_taken_out_of_the_call_under_its_new_name():
         ]),
     ]
 
-    assert "reused_reading = inner()['reading']" in ScriptRenderer(script).compile()["script"]
+    assert "reused_reading = inner()\n" in ScriptRenderer(script).compile()["script"]
 
 
 def test_in_batch_mode_a_renamed_value_goes_to_the_sample_under_its_new_name():
@@ -404,8 +405,8 @@ def test_in_batch_mode_a_renamed_value_goes_to_the_sample_under_its_new_name():
 
     compiled = ScriptRenderer(script).compile(batch=True)["script"]
 
-    assert ("for param in param_list:\n\t\t__ivoryos_result = inner()\n\t\tfirst = __ivoryos_result['x']"
-            "\n\t\tsecond = __ivoryos_result['y']\n\t\tparam['first'] = first\n\t\tparam['second'] = second") in compiled
+    assert ("for param in param_list:\n\t\tfirst, second = inner()"
+            "\n\t\tparam['first'] = first\n\t\tparam['second'] = second") in compiled
 
 
 def test_a_workflow_reused_inside_another_hands_back_what_it_renames():
@@ -422,6 +423,33 @@ def test_a_workflow_reused_inside_another_hands_back_what_it_renames():
     compiled = ScriptRenderer(script).compile()
     namespace, calls = exported(script)
 
-    assert "return {'inner_reading':inner_reading,}" in compiled["workflows"]
+    assert "\tinner_reading = inner()\n" in compiled["workflows"]
+    assert compiled["workflows"].splitlines()[-1].strip() == "return inner_reading"
     assert namespace["Outer"]() == {"outer_reading": 7.0}
     assert calls == [("pump.read", {}), ("pump.dose", {"amount": 7.0})]
+
+
+def test_a_reused_workflow_returns_plain_values_that_its_call_unpacks_in_order():
+    """What it saves comes first, then the variables it sets; each lands under the name its step gives it."""
+    script = Script(name="Outer", author="tester")
+    script.script_dict["script"] = [
+        action("workflows", "inner", {}, ["reading"], id=1, workflow=[
+            action("variable", "a", {"statement": 1}, id=1, arg_types={"statement": "int"}),
+            action("deck.pump", "read", {}, "r", id=2),
+            action("variable", "b", {"statement": 2}, id=3, arg_types={"statement": "int"}),
+        ]),
+        action("deck.log", "write", {"text": "#reading"}, id=2, arg_types={"text": "str"}),
+        action("deck.log", "write", {"text": "#a"}, id=3, arg_types={"text": "str"}),
+        action("deck.log", "write", {"text": "#b"}, id=4, arg_types={"text": "str"}),
+    ]
+
+    compiled = ScriptRenderer(script).compile()
+    namespace, calls = exported(script)
+    namespace["Outer"]()
+
+    assert compiled["workflows"].splitlines()[-1].strip() == "return r, a, b"
+    assert "\treading, a, b = inner()\n" in compiled["script"]
+    assert "__ivoryos_result" not in compiled["workflows"] + compiled["script"]
+    assert calls[-3:] == [("log.write", {"text": 7.0}), ("log.write", {"text": 1}), ("log.write", {"text": 2})]
+    # the run's own function still returns a dict
+    assert compiled["script"].splitlines()[-1].strip().startswith("return {")

@@ -723,3 +723,20 @@ def test_an_optional_literal_step_offers_its_choices_when_edited(app, monkeypatc
         assert isinstance(form.level, FlexibleLiteralField)
         assert form.level.choices == ["low", "high"]
         assert form.level.data == "high"
+
+
+def test_create_action_button_notes_a_called_workflow_that_uses_this_one():
+    earlier_workflow_2 = [{"instrument": "deck.sdl", "action": "dose_solvent", "args": {}, "return": ""}]
+    workflow_1 = [{"instrument": "workflows", "action": "workflow_2", "args": {}, "return": "",
+                   "workflow": earlier_workflow_2}]
+    script = Script(name="workflow_2", author="tester")
+    script.script_dict["script"] = [
+        {"id": 1, "uuid": 20, "instrument": "workflows", "action": "workflow_1", "args": {},
+         "return": "", "workflow": workflow_1},
+    ]
+
+    [button] = create_action_button(script)
+
+    assert [note["severity"] for note in button["notes"]] == ["info"]
+    # a note, not a problem: the deck banner counts issues only
+    assert button["issues"] == []

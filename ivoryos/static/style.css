@@ -855,6 +855,11 @@ hr.vertical {
     max-width: 24rem;
 }
 
+/* A note rather than a problem, such as a called workflow that holds a copy of this one */
+.step-note-icon {
+    color: var(--brand-primary);
+}
+
 /* Replaces Bootstrap's default 2rem ul indent, which buys nothing here - the
    items have no list markers - and pushed every row in from the banner above
    while the row buttons stayed flush right. */
