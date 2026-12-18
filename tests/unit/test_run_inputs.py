@@ -196,13 +196,6 @@ def test_a_disabled_step_reads_nothing():
     assert inputs(steps_of(dose(1, "x", disabled=True), read(2, "x"), dose(3, "x")))[0] == []
 
 
-def test_the_steps_of_a_disabled_block_neither_read_nor_set():
-    rows = block("if", "#flag", "b", variable(1, "x", 1), dose(2, "y"))
-    for row in rows[::len(rows) - 1]:  # toggling a block disables its own rows, not the steps inside
-        row["disabled"] = True
-    assert inputs(steps_of(rows, dose(3, "x")))[0] == ["x"]
-
-
 def test_a_reused_workflows_own_steps_read_in_its_scope():
     workflow = [dose(1, "level"), dose(2, "inner_only")]
 

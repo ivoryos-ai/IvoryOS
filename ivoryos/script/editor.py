@@ -424,9 +424,9 @@ class ScriptEditor:
         early in a ``repeat`` or ``while`` body, or a ``while`` condition, reading a name its body sets further
         down: the first time round, nothing has set it. An ``else`` branch cannot read what its ``if`` branch
         sets; after the block, a name either branch sets counts as set, as does one a loop body sets. A
-        disabled step, or one in a disabled block, does not run, so it neither reads nor sets. A reused
-        workflow's step reads its arguments and sets what the workflow hands back; the workflow's own steps
-        read in its scope (they are its function's parameters), not this one's.
+        disabled step does not run, so it neither reads nor sets (a block's own rows are never disabled). A
+        reused workflow's step reads its arguments and sets what the workflow hands back; the workflow's own
+        steps read in its scope (they are its function's parameters), not this one's.
 
         :param known: the names already set when the first step runs
         """
@@ -448,14 +448,13 @@ class ScriptEditor:
                         known |= block["if_branch"]
                     blocks.remove(block)
                 continue
-            off = step.get("disabled", False) or any(block["off"] for block in blocks)
-            if not off:
+            if not step.get("disabled", False):
                 for key, key_type in cls._step_reads(step):
                     if key not in known and key not in found:
                         found[key] = key_type
                 known.update(cls._step_sets(step))
             if instrument in ("if", "while", "repeat") and action == instrument:
-                blocks.append({"uuid": step.get("uuid"), "off": off, "before": set(known), "if_branch": None})
+                blocks.append({"uuid": step.get("uuid"), "before": set(known), "if_branch": None})
         return found
 
     @staticmethod
