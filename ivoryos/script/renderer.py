@@ -30,6 +30,8 @@ class ScriptRenderer:
         self.reserved_names = set()
         # a reused workflow's function, which hands back the variables it sets with the values it saves
         self.hands_back_variables = False
+        # the names, inside it, of the values a reused workflow's function returns, in order
+        self.returned_names = []
 
     def _apply_type_cast(self, expr: str, action: dict, default_type: str = 'any') -> str:
         arg_types = action.get('arg_types', {})
@@ -448,10 +450,12 @@ class ScriptRenderer:
                 body += text
             return_str, return_list = self.editor.config_return()
             if self.hands_back_variables and stype == "script":
-                # the run sends out the variables a reused workflow sets with what it saves
+                # the run sends out the variables a reused workflow sets with what it saves; the function
+                # returns them as plain values, as written by hand, and its call unpacks them in this order
                 steps = self.script.script_dict[stype]
                 return_list = list(dict.fromkeys([*saved_names(steps), *variable_names(steps)]))
-                return_str = "{" + "".join(f"'{name}':{name}," for name in return_list) + "}"
+                return_str = ", ".join(return_list)
+                self.returned_names = return_list
             if return_list and stype == "script":
                 body += self.indent(indent_unit) + f"return {return_str}"
         return body
@@ -714,18 +718,20 @@ class ScriptRenderer:
         """A reused workflow's step: a call to the function the workflow is written as.
 
         The function reads what the run lets the workflow read: its arguments are parameters, and the rest are
-        its own values. What its steps save and the variables it sets come back in a dict, keyed by their names
-        inside, and the call takes each one out, as the run sends them out: a saved value under the name the
-        step gives it, a variable under its own name.
+        its own values. What its steps save and the variables it sets come back as plain values, ``a, b =
+        f()``, as the run sends them out: a saved value under the name the step gives it, a variable under its
+        own name.
         """
-        function_name, parameters, is_async = self._define_workflow_function(name, steps, interface_schema)
+        function_name, parameters, is_async, returned = self._define_workflow_function(name, steps, interface_schema)
         args = args if isinstance(args, dict) else {}
         # an argument the step has no value for is None, as the run reads it; one the workflow does not use
         # is left out
         call = f"{'await ' if is_async else ''}{function_name}(" + ", ".join(
             f"{key}={self._arg_source(key, args[key], arg_types) if key in args else 'None'}" for key in parameters
         ) + ")"
-        outputs = workflow_values({"workflow": steps, "return": save_data})
+        # unpacked in the order the function returns them, each under the name its step gives it
+        outside = dict(workflow_values({"workflow": steps, "return": save_data}))
+        targets = [outside.get(inside, inside) for inside in returned]
 
         indent = indent_unit
         code = ""
@@ -736,26 +742,22 @@ class ScriptRenderer:
             indent = indent_unit + 1
             if names:
                 code += self.indent(indent) + ", ".join(names) + " = " + ", ".join(f"param['{n}']" for n in names)
-        if not outputs:
-            code += self.indent(indent) + call
-        elif len(outputs) == 1:
-            inside, outside = outputs[0]
-            code += self.indent(indent) + f"{outside} = {call}['{inside}']"
+        if targets:
+            code += self.indent(indent) + f"{', '.join(targets)} = {call}"
         else:
-            code += self.indent(indent) + f"__ivoryos_result = {call}"
-            for inside, outside in outputs:
-                code += self.indent(indent) + f"{outside} = __ivoryos_result['{inside}']"
+            code += self.indent(indent) + call
         if batch and not batch_action:
             # what it hands back goes to the sample, as a step's value does
-            for _, outside in outputs:
-                code += self.indent(indent) + f"param['{outside}'] = {outside}"
+            for target in targets:
+                code += self.indent(indent) + f"param['{target}'] = {target}"
         return code
 
     def _define_workflow_function(self, name, steps, interface_schema=None):
         """Write the reused workflow ``name``, as its step embeds it, as a function in ``workflow_functions``.
 
-        :return: the function's name, its parameters and whether it is async. A workflow is written once however
-            often it is reused; one embedded from a different save of it gets a function of its own, ``name_2``.
+        :return: the function's name, its parameters, whether it is async and the names inside it of the values
+            it returns, in order. A workflow is written once however often it is reused; one embedded from a
+            different save of it gets a function of its own, ``name_2``.
         """
         workflow = Script(name=name, deck=self.script.deck, author=self.script.author,
                           script_dict={"prep": [], "script": copy.deepcopy(steps), "cleanup": []})
@@ -780,7 +782,7 @@ class ScriptRenderer:
             number += 1
         self.needs_call_human = self.needs_call_human or renderer.needs_call_human
         self.blocks_included = self.blocks_included or renderer.blocks_included
-        return function_name, parameters, is_async
+        return function_name, parameters, is_async, renderer.returned_names
 
     def _process_dict_args(self, args, arg_types=None, annotations=None):
         items = [f"'{k}': {self._arg_source(k, v, arg_types, (annotations or {}).get(k))}" for k, v in args.items()]
