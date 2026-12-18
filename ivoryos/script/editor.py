@@ -9,9 +9,10 @@ from ivoryos.parsers.structured_types import (
     find_structured_type, iter_variables, load_structured_type, parse_collection_text,
 )
 from ivoryos.parsers.introspection import _get_type_from_parameters
-from ivoryos.parsers.returns import saved_names
+from ivoryos.parsers.returns import saved_names, workflow_values
 
 _REFERENCE = re.compile(r"#([A-Za-z_]\w*)")
+_INPUT = re.compile(r"#([A-Za-z_][A-Za-z0-9_]*)")
 
 
 def statement_expression(statement):
@@ -396,51 +397,101 @@ class ScriptEditor:
         self.add_action(action_to_duplicate, insert_position=index_to_duplicate + 2)
 
     def config(self, stype, before_id: int = None):
-        configure = []
-        variables = self.get_variables(before_id=before_id)
-        config_type_dict = {}
-        for action in self.script.script_dict[stype]:
-            args = action['args']
-            if args is not None:
-                if type(args) is not dict:
-                    if type(args) is str and args.startswith("#"):
-                        key = args[1:]
-                        if key not in (*variables, *configure):
-                            configure.append(key)
-                            config_type_dict[key] = action['arg_types']
+        """The run inputs of phase ``stype``: ``([name, ...], {name: type})``.
+
+        An input is a ``#name`` a step reads before any step has set ``name`` (see ``_run_inputs``), so only
+        the run can give it: a config table column, an optimizer parameter, a parameter of the exported
+        function. Inputs are listed in the order first read, each typed by the step that first reads it.
+        ``before_id`` leaves out those set by the main phase's steps above that step id, which are offered
+        by name instead (see ``get_autocomplete_variables``).
+        """
+        # prep and cleanup run with no inputs; their #names set in the main phase have never been inputs
+        known = set(self.get_variables()) if stype != "script" else set()
+        config_type_dict = self._run_inputs(self.script.script_dict[stype], known)
+        if before_id is not None:
+            listed = self.get_variables(before_id=before_id)
+            config_type_dict = {key: value for key, value in config_type_dict.items() if key not in listed}
+        return list(config_type_dict), config_type_dict
+
+    _BLOCK_ENDS = ("else", "endif", "endwhile", "endrepeat")
+
+    @classmethod
+    def _run_inputs(cls, steps, known):
+        """``{name: type}`` for each ``#name`` that ``steps`` read before one of them sets it.
+
+        The steps are followed in the order they run, and a step reads before it sets: ``x = #x + 1`` and a
+        step reading ``#x`` above the one saving ``x`` both read ``x`` before it has a value. So does a step
+        early in a ``repeat`` or ``while`` body, or a ``while`` condition, reading a name its body sets further
+        down: the first time round, nothing has set it. An ``else`` branch cannot read what its ``if`` branch
+        sets; after the block, a name either branch sets counts as set, as does one a loop body sets. A
+        disabled step does not run, so it neither reads nor sets (a block's own rows are never disabled). A
+        reused workflow's step reads its arguments and sets what the workflow hands back; the workflow's own
+        steps read in its scope (they are its function's parameters), not this one's.
+
+        :param known: the names already set when the first step runs
+        """
+        found = {}
+        known = set(known)
+        # the open blocks, innermost last
+        blocks = []
+        for step in steps:
+            instrument, action = step.get("instrument"), step.get("action")
+            if instrument in ("if", "while", "repeat") and action in cls._BLOCK_ENDS:
+                block = next((b for b in reversed(blocks) if b["uuid"] == step.get("uuid")), None)
+                if block is None:
+                    continue  # a row out of its block's order; the canvas flags it
+                if action == "else":
+                    # the else branch runs instead of the if branch, with only what was set before the block
+                    block["if_branch"], known = known, set(block["before"])
                 else:
-                    # each #name in an expression or condition is an input, not `x > 5` after a leading #
-                    if action['instrument'] == "math_variable" or (
-                            action['instrument'] in ("variable", "if", "while")
-                            and statement_expression(args.get('statement')) is not None):
-                        pattern = r"#([A-Za-z_][A-Za-z0-9_]*)"
-                        vars_found = re.findall(pattern, args['statement'])
-                        for key in vars_found:
-                            if key not in (*variables, *configure):
-                                configure.append(key)
-                                config_type_dict[key] = (action.get('arg_types') or {}).get('statement') or "any"
-                    else:
-                        for arg in args:
-                            if type(args[arg]) is str and args[arg].startswith("#"):
-                                key = args[arg][1:]
-                                if key not in (*variables, *configure):
-                                    configure.append(key)
-                                    if arg in action['arg_types']:
-                                        if action['arg_types'][arg] == '':
-                                            config_type_dict[key] = "any"
-                                        else:
-                                            config_type_dict[key] = action['arg_types'][arg]
-                                    else:
-                                        config_type_dict[key] = "any"
-                            elif find_structured_type(action['arg_types'].get(arg)) is not None:
-                                # variables nested inside a dict value, typed by the dict's value annotation
-                                annotation = load_structured_type(action['arg_types'][arg])
-                                for key, value_annotation in iter_variables(args[arg], annotation):
-                                    if key not in (*variables, *configure):
-                                        configure.append(key)
-                                        field_type = _get_type_from_parameters(key, {key: value_annotation}) if value_annotation is not None else ""
-                                        config_type_dict[key] = field_type or "any"
-        return configure, config_type_dict
+                    if block["if_branch"] is not None:
+                        known |= block["if_branch"]
+                    blocks.remove(block)
+                continue
+            if not step.get("disabled", False):
+                for key, key_type in cls._step_reads(step):
+                    if key not in known and key not in found:
+                        found[key] = key_type
+                known.update(cls._step_sets(step))
+            if instrument in ("if", "while", "repeat") and action == instrument:
+                blocks.append({"uuid": step.get("uuid"), "before": set(known), "if_branch": None})
+        return found
+
+    @staticmethod
+    def _step_sets(step):
+        """The names a step sets when it runs: a variable, what it saves, what a reused workflow hands back."""
+        if isinstance(step.get("workflow"), list):
+            return [outside for _, outside in workflow_values(step)]
+        names = saved_names([step])
+        if step.get("instrument") in ("variable", "math_variable") and step.get("action"):
+            names.append(step["action"])
+        return names
+
+    @staticmethod
+    def _step_reads(action):
+        """``(name, type)`` for each ``#name`` a step reads, in order, typed by the argument reading it."""
+        args = action['args']
+        if args is None:
+            return
+        if type(args) is not dict:
+            if type(args) is str and args.startswith("#"):
+                yield args[1:], action['arg_types']
+        # each #name in an expression or condition is an input, not `x > 5` after a leading #
+        elif action['instrument'] == "math_variable" or (
+                action['instrument'] in ("variable", "if", "while")
+                and statement_expression(args.get('statement')) is not None):
+            for key in _INPUT.findall(args['statement']):
+                yield key, (action.get('arg_types') or {}).get('statement') or "any"
+        else:
+            for arg in args:
+                if type(args[arg]) is str and args[arg].startswith("#"):
+                    yield args[arg][1:], action['arg_types'].get(arg) or "any"
+                elif find_structured_type(action['arg_types'].get(arg)) is not None:
+                    # variables nested inside a dict value, typed by the dict's value annotation
+                    annotation = load_structured_type(action['arg_types'][arg])
+                    for key, value_annotation in iter_variables(args[arg], annotation):
+                        field_type = _get_type_from_parameters(key, {key: value_annotation}) if value_annotation is not None else ""
+                        yield key, field_type or "any"
 
     def config_return(self):
         output_vars = self._collect_output_variables(self.script.script_dict['script'])

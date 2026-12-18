@@ -355,7 +355,7 @@ def test_a_run_must_give_every_input_no_step_sets():
     fields = ["temperature", "solvent"]
     # a repeat run gives none; the optional one may stay unset and runs as None
     assert unset_input_problems(fields, OPTIONAL_TYPES) == [
-        "'temperature' has no value: no step in the workflow sets it, so the run has to give it."]
+        "'temperature' has no value: the workflow reads it before any step sets it, so the run has to give it."]
     # an API row has to name it; an empty value is the table's check
     assert unset_input_problems(fields, OPTIONAL_TYPES, [{"temperature": 25}, {"solvent": "water"}]) == [
         "Row 2, 'temperature': No value."]

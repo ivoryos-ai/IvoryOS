@@ -52,7 +52,9 @@ whole batch rather than once per sample, such as homing a robot.
 Conditions and the statements of `variable` and `math` steps are written as in Python. A name such
 as `x` is a value set by an earlier step: a `variable`, `math` or `input` step, or a **Save value
 as** name. `#x` reads the same value, and when no earlier step sets `x`, it also makes `x` a run
-input.
+input. A step further down doesn't count, even inside a `repeat` or `while` loop, where the first
+pass reaches `#x` before the step that sets it, and neither does a step in the other branch of
+an `if`.
 
 A `variable` step's **Type** decides what its statement gives. With `name` set to `qwe`, `x` to 3
 and `y` to 2.5:
