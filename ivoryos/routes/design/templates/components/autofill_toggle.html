@@ -1,5 +1,6 @@
 {# Auto fill: new actions in the toolbox come with each field set to a workflow input of its
-   name, written #name. One toggle button, lit while it is on. #}
+   name, written #name. One toggle button, lit while it is on; in a narrow sidebar it shows only
+   the # (see .toolbox-tool-word). #}
 <button type="button" class="btn toolbox-tool-toggle toolbox-autofill{{ ' active' if session['autofill'] else '' }}"
-        id="autoFillToggle" aria-pressed="{{ 'true' if session['autofill'] else 'false' }}"
-        title="Auto fill: each field of a new action takes a #name workflow input" onclick="toggleAutoFill(this)">Auto #</button>
+        id="autoFillToggle" aria-pressed="{{ 'true' if session['autofill'] else 'false' }}" aria-label="Auto fill"
+        title="Auto fill: each field of a new action takes a #name workflow input" onclick="toggleAutoFill(this)"><span class="toolbox-tool-word">Auto </span>#</button>

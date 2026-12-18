@@ -1,8 +1,9 @@
-{# Canvas header component #}
-<div class="d-flex align-items-center justify-content-between">
+{# Canvas header component: the script's name and description beside the toolbar. When the
+   canvas narrows the description is cut short first; then the toolbar moves under the name. #}
+<div class="canvas-header">
     <!-- Left: Script Info -->
-    <div>
-        <span class="fw-bold">{{ script.name or "Untitled Script" }}</span>
+    <div class="canvas-header-info">
+        <span class="fw-bold text-break">{{ script.name or "Untitled Script" }}</span>
         <span class="badge bg-secondary">{{ script.status }}</span>
         <div class="text-muted small description-truncate" title="{{ script.description }}">
             {{ script.description }}
@@ -10,7 +11,7 @@
     </div>
 
     <!-- Right: Main Actions, on one row; Import and Export are under More -->
-    <div class="btn-toolbar gap-2" role="toolbar">
+    <div class="btn-toolbar canvas-toolbar gap-2" role="toolbar">
         <button class="btn border-teal-btn btn-sm d-flex align-items-center gap-1 shadow-sm" data-bs-toggle="modal" data-bs-target="#newScriptModal">
             <i class="bi bi-file-earmark-plus"></i> New
         </button>

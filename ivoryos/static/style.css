@@ -542,12 +542,35 @@ hr.vertical {
 }
 
 .description-truncate {
-    max-width: 600px;
-    /* adjust for your layout */
+    max-width: 100%;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
+
+/* the canvas header: the script's name and description beside the toolbar. The name block
+   takes what the toolbar leaves and cuts its description short; when the two no longer fit
+   side by side (the name needs 12rem) the toolbar moves to its own row under the name, so its
+   buttons are never stacked or pushed out of the column. */
+.canvas-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+}
+
+.canvas-header-info {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+
+.canvas-toolbar {
+    flex: 0 1 auto;
+    justify-content: flex-end;
+    margin-left: auto;
+}
+
 .executing-step {
     background-color: #cce5ff !important;
     border-radius: 4px;
@@ -1137,11 +1160,21 @@ ul.reorder {
 .toolbox-tools {
     flex: none;
     padding: 0 0 0.5rem;
+    container-type: inline-size;
 }
 
-/* in a narrow sidebar the search box gives way; the toggles never wrap to a second line */
+/* in a narrow sidebar the search box gives way, down to room for its icon and a few letters;
+   the toggles never wrap to a second line */
 .toolbox-tools .input-group {
     flex-wrap: nowrap;
+}
+
+/* narrower still, the toggles drop their words and keep their marks (# and the fold icon); each
+   keeps its title for the full name */
+@container (max-width: 15rem) {
+    .toolbox-tools .toolbox-tool-word {
+        display: none;
+    }
 }
 
 .toolbox-groups {
@@ -1157,6 +1190,7 @@ ul.reorder {
 }
 
 .toolbox-tools .toolbox-search {
+    min-width: 4.5rem;
     padding-left: 1.9rem;
     background: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%236c757d'%3e%3cpath d='M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z'/%3e%3c/svg%3e") no-repeat 0.65rem center / 0.8rem;
     background-color: var(--bs-body-bg);
