@@ -1,4 +1,15 @@
 ﻿# Changelog
+## 1.8.4 (December 18th, 2026)
+- !247 **[Bug]** resolve the design canvas toolbar stacking or moving out of view in a narrow window
+- !246 **[Bug]** resolve `if`/`repeat`/`while` blocks inside a reused workflow reading the calling workflow's values instead of its arguments, and export a reused workflow as a function
+- !246 **[QoL]** rename each value a reused workflow hands back, flag a saved name that replaces an existing value, and resize the Python code panel
+- !245 **[Bug]** resolve Enum, quoted text, tuple, set and `Literal` arguments of a reused workflow in the Python export
+- !244 **[Bug]** stop websocket closes printing a traceback in debug mode
+- !243 **[Bug]** resolve pages missing the busy, queue and pause state on connect with python-socketio 5.19.1
+- !242 **[QoL]** color-code steps on the design canvas by instrument, operation and parameter kind
+- !240 **[Bug]** resolve the `updateParameterInputs` error on the Bayesian optimization tab, and safety limits not reloading after quick edits
+- !239 **[QoL]** update the IvoryOS logo and favicon
+
 ## 1.8.3 (November 24th, 2026)
 - !237 **[Bug]** stop parsing DataFrames, numpy arrays, Flask apps and standard library objects (`Path`, `Lock`, `Logger`...) in the deck script as instruments
 - !237 **[QoL]** add `include_names` to `ivoryos.run()` to parse a skipped object anyway, and list skipped objects at startup
