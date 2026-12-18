@@ -91,16 +91,43 @@ def workflow_outputs(step):
     """``(name inside, name outside)`` for each value a reused workflow's step hands back, in order.
 
     The workflow's own steps save the values, and its step names them for the workflow that calls it: the
-    step's ``return`` holds one name per value, in the order ``saved_names`` gives them, and an empty one
-    leaves that value out. A step saved before that, whose ``return`` is empty, hands every value back
-    under its own name.
+    step's ``return`` holds one name per value, in the order ``saved_names`` gives them. An empty one keeps
+    the value's own name, as does a step saved before steps named them, whose ``return`` is empty.
     """
     inside = saved_names(step.get("workflow"))
     saved = step.get("return")
     if isinstance(saved, list) and len(saved) == len(inside):
-        return [(name, outside.strip()) for name, outside in zip(inside, saved)
-                if isinstance(outside, str) and outside.strip()]
+        return [(name, outside.strip() if isinstance(outside, str) and outside.strip() else name)
+                for name, outside in zip(inside, saved)]
     if isinstance(saved, str) and saved.strip() and len(inside) == 1:
         # one name typed in the single box the step had before
         return [(inside[0], saved.strip())]
     return [(name, name) for name in inside]
+
+
+def variable_names(steps):
+    """The names steps set as variables, in order, those a workflow reused in them sets included.
+
+    A reused workflow's variables reach the workflow that calls it under their own names, with what it saves.
+    """
+    names = []
+    for step in steps or []:
+        # a disabled step does not run, so sets nothing
+        if not isinstance(step, dict) or step.get("disabled", False):
+            continue
+        if step.get("instrument") in ("variable", "math_variable") and step.get("action"):
+            names.append(step["action"])
+        if isinstance(step.get("workflow"), list):
+            names.extend(variable_names(step["workflow"]))
+    return list(dict.fromkeys(names))
+
+
+def workflow_values(step):
+    """``(name inside, name outside)`` for each value a reused workflow's step sends out, in order.
+
+    These are the values its steps save, under the names its step gives them (see ``workflow_outputs``), then
+    the variables it sets, under their own names.
+    """
+    outputs = workflow_outputs(step)
+    inside = {name for name, _ in outputs}
+    return outputs + [(name, name) for name in variable_names(step.get("workflow")) if name not in inside]

@@ -636,8 +636,9 @@ def test_each_value_a_reused_workflow_hands_back_can_be_renamed_in_its_step(auth
     with auth.application.app_context():
         draft = get_script_for_user('testuser', session_draft_id(auth))
     assert draft.script_dict['script'][0]['return'] == ['x_2', '']
-    assert ScriptEditor(draft).get_variables() == {'x_2': 'function_output'}
-    assert 'x_2 = workflows.inner' in canvas
+    # the empty box keeps y's own name
+    assert ScriptEditor(draft).get_variables() == {'x_2': 'function_output', 'y': 'function_output'}
+    assert 'x_2, y = workflows.inner' in canvas
 
 
 def test_the_step_form_says_a_name_set_before_it_is_replaced(auth, test_deck):

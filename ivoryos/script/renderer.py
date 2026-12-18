@@ -13,7 +13,7 @@ from ivoryos.script.models import Script
 from ivoryos.script.editor import ScriptEditor, statement_expression
 from ivoryos.utils.enums import enum_class_from_type, find_member
 from ivoryos.models.base import db
-from ivoryos.parsers.returns import workflow_outputs
+from ivoryos.parsers.returns import saved_names, variable_names, workflow_outputs, workflow_values
 from ivoryos.parsers.structured_types import (
     find_structured_type, has_variables, is_dict_annotation, load_structured_type, render_python, to_dict,
 )
@@ -28,6 +28,8 @@ class ScriptRenderer:
         self.workflow_functions = {}
         # names a reused workflow's function cannot take: the functions of the script being compiled
         self.reserved_names = set()
+        # a reused workflow's function, which hands back the variables it sets with the values it saves
+        self.hands_back_variables = False
 
     def _apply_type_cast(self, expr: str, action: dict, default_type: str = 'any') -> str:
         arg_types = action.get('arg_types', {})
@@ -445,6 +447,11 @@ class ScriptRenderer:
                 text, indent_unit = self._process_action(indent_unit, action, index, stype, interface_schema=interface_schema)
                 body += text
             return_str, return_list = self.editor.config_return()
+            if self.hands_back_variables and stype == "script":
+                # the run sends out the variables a reused workflow sets with what it saves
+                steps = self.script.script_dict[stype]
+                return_list = list(dict.fromkeys([*saved_names(steps), *variable_names(steps)]))
+                return_str = "{" + "".join(f"'{name}':{name}," for name in return_list) + "}"
             if return_list and stype == "script":
                 body += self.indent(indent_unit) + f"return {return_str}"
         return body
@@ -706,9 +713,10 @@ class ScriptRenderer:
                                batch_action=False, interface_schema=None):
         """A reused workflow's step: a call to the function the workflow is written as.
 
-        The function has the scope the run gives the workflow: its arguments are parameters, its variables
-        stay local, and what its steps save comes back in a dict, keyed by the names they save it as. The call
-        takes each value out under the name the step gives it.
+        The function reads what the run lets the workflow read: its arguments are parameters, and the rest are
+        its own values. What its steps save and the variables it sets come back in a dict, keyed by their names
+        inside, and the call takes each one out, as the run sends them out: a saved value under the name the
+        step gives it, a variable under its own name.
         """
         function_name, parameters, is_async = self._define_workflow_function(name, steps, interface_schema)
         args = args if isinstance(args, dict) else {}
@@ -717,7 +725,7 @@ class ScriptRenderer:
         call = f"{'await ' if is_async else ''}{function_name}(" + ", ".join(
             f"{key}={self._arg_source(key, args[key], arg_types) if key in args else 'None'}" for key in parameters
         ) + ")"
-        outputs = workflow_outputs({"workflow": steps, "return": save_data})
+        outputs = workflow_values({"workflow": steps, "return": save_data})
 
         indent = indent_unit
         code = ""
@@ -738,7 +746,7 @@ class ScriptRenderer:
             for inside, outside in outputs:
                 code += self.indent(indent) + f"{outside} = __ivoryos_result['{inside}']"
         if batch and not batch_action:
-            # what it hands back goes to the sample, as a step's saved value does
+            # what it hands back goes to the sample, as a step's value does
             for _, outside in outputs:
                 code += self.indent(indent) + f"param['{outside}'] = {outside}"
         return code
@@ -752,6 +760,7 @@ class ScriptRenderer:
         workflow = Script(name=name, deck=self.script.deck, author=self.script.author,
                           script_dict={"prep": [], "script": copy.deepcopy(steps), "cleanup": []})
         renderer = ScriptRenderer(workflow)
+        renderer.hands_back_variables = True
         renderer.editor.sort_actions()
         # the workflows it reuses are defined once with the rest, ahead of it
         renderer.workflow_functions = self.workflow_functions

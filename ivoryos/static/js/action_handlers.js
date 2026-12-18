@@ -403,11 +403,13 @@ function addMethodToDesign(event, form) {
 
 // A step is edited in a pop-up, so the toolbox stays as it was left
 // Under a reused workflow's "Save ... as" box: whether the name typed has a value before the step, which a
-// value saved under it replaces (see edit_action_form.html)
+// value saved under it replaces (see edit_action_form.html). An empty box saves under the value's own name,
+// its placeholder.
 document.addEventListener("input", event => {
     const note = event.target.closest(".input-group")?.nextElementSibling;
     if (!note || !note.classList.contains("output-replaces")) return;
-    note.hidden = !JSON.parse(note.dataset.names || "[]").includes(event.target.value.trim());
+    const name = event.target.value.trim() || event.target.placeholder;
+    note.hidden = !JSON.parse(note.dataset.names || "[]").includes(name);
 });
 
 function editAction(uuid) {

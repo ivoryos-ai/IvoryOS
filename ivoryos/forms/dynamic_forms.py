@@ -21,7 +21,7 @@ from ivoryos.script.compatibility import check_action, current_reference
 from ivoryos.runtime.state import GlobalState
 
 from ivoryos.parsers.introspection import get_return_type
-from ivoryos.parsers.returns import saved_names, workflow_outputs
+from ivoryos.parsers.returns import saved_names, variable_names, workflow_outputs
 from ivoryos.parsers.structured_types import (
     find_structured_type, format_structured_value, has_variables, is_dict_annotation, is_list_annotation,
     is_set_annotation, is_tuple_annotation, is_variable, load_structured_type, parse_structured_value, render_python,
@@ -1311,11 +1311,12 @@ def _add_output_fields(form_class, outputs, names):
     """One box per value a reused workflow hands back, ``return_0``, ``return_1``... in the order of ``outputs``.
 
     Each holds the name the value is saved as where the workflow is reused, from ``names``: its own name
-    unless renamed, which keeps a value of the same name there, and empty to leave the value out.
+    unless renamed, which keeps a value of the same name there. Left empty, it is its own name again, which
+    the box shows.
     """
     for index, output in enumerate(outputs):
-        field = StringField(label=f"Save {output} as", default=names.get(output, ""),
-                            render_kw={"placeholder": "Not saved", "title": f"The name {output} is saved as here"})
+        field = StringField(label=f"Save {output} as", default=names.get(output, output),
+                            render_kw={"placeholder": output, "title": f"The name {output} is saved as here"})
         setattr(form_class, f'return_{index}', field)
 
 
@@ -1325,8 +1326,8 @@ _INPUT_NAME = re.compile(r"#([A-Za-z_][A-Za-z0-9_]*)")
 def names_before(actions, index):
     """The names that have a value when the step at ``index`` of a phase's ``actions`` runs.
 
-    They are the variables set and the values saved by the steps above it, and the run's inputs those steps
-    read (a ``#name`` with no value yet is an input).
+    They are the variables set and the values saved by the steps above it, a reused workflow's included, and
+    the run's inputs those steps read (a ``#name`` with no value yet is an input).
     """
     names = set()
     for action in actions[:index]:
@@ -1334,6 +1335,8 @@ def names_before(actions, index):
             continue
         if action.get("instrument") in ("variable", "math_variable"):
             names.add(action.get("action"))
+        if isinstance(action.get("workflow"), list):
+            names.update(variable_names(action["workflow"]))
         if action.get("instrument") != "comment":
             names.update(_INPUT_NAME.findall(json.dumps(action.get("args"), default=str)))
     names.update(saved_names(actions[:index]))

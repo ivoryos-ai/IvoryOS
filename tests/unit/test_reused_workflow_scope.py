@@ -1,8 +1,9 @@
-"""A reused workflow runs in a scope of its own, as the function it is exported as does.
+"""A reused workflow's steps read their names in a scope of its own, as the function it is exported as does.
 
 Inside it, its blocks (if, repeat, while), its variables and its steps read its arguments and its own values,
-never the calling workflow's. Only what its steps save comes back out, as each step saves it, under the names
-its step gives them.
+never the calling workflow's. What it sets and saves comes back out as it is set, as it always has: its
+variables under their own names, the values its steps save under the names its step gives them. Its arguments
+stay inside.
 """
 import asyncio
 from unittest.mock import MagicMock
@@ -104,7 +105,7 @@ def test_a_repeat_count_and_a_condition_come_from_its_arguments(app, recorder):
     assert recorder.calls == [("dose", 2)] * 3
 
 
-def test_a_while_loop_counts_with_a_variable_that_stays_inside(app, recorder):
+def test_a_while_loop_counts_with_its_own_variable_and_hands_it_back(app, recorder):
     workflow = [
         step(1, "variable", "count", {"statement": 0}, arg_types={"statement": "int"}),
         step(2, "while", "while", {"statement": "#count < #limit"}, uuid="w"),
@@ -116,10 +117,11 @@ def test_a_while_loop_counts_with_a_variable_that_stays_inside(app, recorder):
     [context] = run(app, [reuse(1, "count_up", {"limit": 2}, workflow)], [{"count": "outer"}])
 
     assert recorder.calls == [("dose", 0), ("dose", 1)]
-    assert context == {"count": "outer"}
+    # its count replaces the calling workflow's, as it always has; its argument stays inside
+    assert context == {"count": 2, "while_index": 1}
 
 
-def test_what_it_saves_comes_out_and_its_variables_do_not(app, recorder):
+def test_what_it_saves_and_its_variables_come_out_and_its_arguments_do_not(app, recorder):
     workflow = [
         step(1, "variable", "doubled", {"statement": "#amount * 2"}, arg_types={"statement": "float"}),
         step(2, "rec", "dose", {"amount": "#doubled"}),
@@ -127,10 +129,11 @@ def test_what_it_saves_comes_out_and_its_variables_do_not(app, recorder):
     ]
 
     [context] = run(app, [reuse(1, "dose_double", {"amount": 5}, workflow),
-                          step(2, "rec", "dose", {"amount": "#reading"})], [{"doubled": "outer"}])
+                          step(2, "rec", "dose", {"amount": "#reading"}),
+                          step(3, "rec", "dose", {"amount": "#doubled"})], [{"doubled": "outer"}])
 
-    assert recorder.calls == [("dose", 10.0), ("read",), ("dose", 7.0)]
-    assert context == {"doubled": "outer", "reading": 7.0}
+    assert recorder.calls == [("dose", 10.0), ("read",), ("dose", 7.0), ("dose", 10.0)]
+    assert context == {"doubled": 10.0, "reading": 7.0}
 
 
 def test_a_workflow_reused_inside_another_gets_its_arguments_and_hands_back_what_it_saves(app, recorder):
@@ -157,7 +160,7 @@ def test_each_sample_of_a_batch_calls_it_with_its_own_arguments(app, recorder):
     assert contexts == [{"amount": 1}, {"amount": 2}]
 
 
-def test_the_designer_offers_what_a_reused_workflow_saves_but_not_its_variables():
+def test_the_designer_offers_what_a_reused_workflow_saves_and_its_variables():
     script = Script(name="outer", author="tester")
     script.script_dict["script"] = [
         step(1, "variable", "label", {"statement": '"A1"'}, arg_types={"statement": "str"}),
@@ -167,7 +170,9 @@ def test_the_designer_offers_what_a_reused_workflow_saves_but_not_its_variables(
         ]),
     ]
 
-    assert ScriptEditor(script).get_variables() == {"reading": "function_output", "label": "str"}
+    # so a step after it reading #doubled is not taken for an input of the run
+    assert ScriptEditor(script).get_variables() == {"reading": "function_output", "label": "str", "doubled": "float"}
+    assert ScriptEditor(script).config("script")[0] == []
 
 
 # the case of a workflow that sets x = 5 and reuses one that saves its own x
@@ -190,12 +195,12 @@ def test_a_value_it_saves_under_another_name_leaves_the_callers_value_alone(app,
     assert context == {"x": 5, "x_2": 7.0}
 
 
-def test_a_value_with_no_name_to_save_it_as_is_left_inside(app, recorder):
+def test_a_value_with_its_box_left_empty_comes_back_under_its_own_name(app, recorder):
     workflow = saves_x + [step(2, "rec", "read", **{"return": "y"})]
 
-    [context] = run(app, [reuse(1, "reads", {}, workflow, saved_as=["", "y"])], [{"x": 5}])
+    [context] = run(app, [reuse(1, "reads", {}, workflow, saved_as=["", "y_2"])], [{"x": 5}])
 
-    assert context == {"x": 5, "y": 7.0}
+    assert context == {"x": 7.0, "y_2": 7.0}
 
 
 def test_its_steps_inside_still_use_the_names_they_save_as(app, recorder):
@@ -234,7 +239,7 @@ def test_the_designer_offers_a_value_under_the_name_its_step_gives_it():
     script.script_dict["script"] = [reuse(1, "reads", {}, saves_x + [step(2, "rec", "read", **{"return": "y"})],
                                           saved_as=["x_2", ""])]
 
-    assert ScriptEditor(script).get_variables() == {"x_2": "function_output"}
+    assert ScriptEditor(script).get_variables() == {"x_2": "function_output", "y": "function_output"}
 
 
 def test_a_step_saved_before_names_could_change_hands_back_every_value_as_it_is():
@@ -257,10 +262,11 @@ def test_a_value_it_hands_back_reaches_the_sample_as_its_step_saves_it(app, reco
         step(4, "rec", "dose", {"amount": 1}),
     ]
 
-    run(app, [reuse(1, "reads", {}, workflow, saved_as=["x_2", ""])], [{"x": 5}])
+    run(app, [reuse(1, "reads", {}, workflow, saved_as=["x_2", "y"])], [{"x": 5}])
 
-    # x under the step's name, as soon as it is read; y, left out, and the variable never
-    assert run.records == [{"x": 5, "x_2": 7.0}, {"x": 5, "x_2": 7.0}, {"x": 5, "x_2": 7.0}]
+    # each as soon as it is read, x under the step's name; the variable as soon as it is set
+    assert run.records == [{"x": 5, "x_2": 7.0}, {"x": 5, "x_2": 7.0, "y": 7.0},
+                           {"x": 5, "x_2": 7.0, "y": 7.0, "note": "inside"}]
 
 
 def test_a_workflow_reused_inside_another_hands_on_a_value_as_it_is_saved(app, recorder):
@@ -272,3 +278,14 @@ def test_a_workflow_reused_inside_another_hands_on_a_value_as_it_is_saved(app, r
     run(app, [reuse(1, "middle", {}, middle, saved_as=["outer_x"])], [{}])
 
     assert run.records == [{"outer_x": 7.0}, {"outer_x": 7.0}]
+
+
+def test_the_designer_counts_a_reused_workflows_variable_as_set_after_it():
+    """So a value saved under its name further down is said to replace it."""
+    from ivoryos.forms.dynamic_forms import names_before
+
+    steps = [reuse(1, "dose_double", {"amount": 5}, [
+                 step(1, "variable", "doubled", {"statement": "#amount * 2"}, arg_types={"statement": "float"})]),
+             reuse(2, "reads", {}, saves_x, saved_as=["doubled"])]
+
+    assert names_before(steps, 1) == {"doubled"}

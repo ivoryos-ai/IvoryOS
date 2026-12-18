@@ -72,7 +72,7 @@
                             {# a reused workflow's value saved under a name set before this step replaces it;
                                action_handlers.js keeps this in step with the box as it is typed in #}
                             <div class="form-text output-replaces" data-names="{{ forms.names_before | tojson | forceescape }}"
-                                 {% if (field.data or '') not in forms.names_before %}hidden{% endif %}>
+                                 {% if (field.data or field.render_kw.placeholder) not in forms.names_before %}hidden{% endif %}>
                                 <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
                                 Replaces the value of this name set before this step. Rename it to keep both.
                             </div>

@@ -255,7 +255,8 @@ def test_the_imports_include_what_a_reused_workflows_own_steps_need():
     assert "from tests.unit.test_renderer_behavior import RenderChoice" in renderer.get_required_imports()
 
 
-def test_the_export_keeps_the_calling_workflows_values_of_the_same_names():
+def test_the_export_hands_back_a_reused_workflows_variables_but_not_its_arguments():
+    """As the run does: the variable it sets replaces the calling workflow's, the argument it is given does not."""
     script = Script(name="Outer", author="tester")
     script.script_dict["script"] = [
         action("variable", "note", {"statement": '"outer"'}, id=1, arg_types={"statement": "str"}),
@@ -271,7 +272,10 @@ def test_the_export_keeps_the_calling_workflows_values_of_the_same_names():
     namespace, calls = exported(script)
     namespace["Outer"]()
 
-    assert calls == [("pump.dose", {"amount": 5}), ("pump.dose", {"amount": 1}), ("log.write", {"text": "outer"})]
+    compiled = ScriptRenderer(script).compile()
+    assert "return {'note':note,}" in compiled["workflows"]
+    assert "note = warm(amount=5)['note']" in compiled["script"]
+    assert calls == [("pump.dose", {"amount": 5}), ("pump.dose", {"amount": 1}), ("log.write", {"text": "inner"})]
 
 
 def test_a_workflow_reused_inside_another_is_defined_first_and_hands_back_what_it_saves():
@@ -355,7 +359,7 @@ def test_batch_mode_calls_it_once_per_sample_and_keeps_what_it_saves_in_the_samp
 
 
 def test_the_call_takes_each_value_out_under_the_name_its_step_gives_it():
-    """Renamed, so the calling workflow's x stays; and a value with no name is not taken."""
+    """Renamed, so the calling workflow's x stays; a value whose box is empty keeps its own name."""
     script = Script(name="Outer", author="tester")
     script.script_dict["script"] = [
         action("variable", "x", {"statement": 5}, id=1, arg_types={"statement": "int"}),
@@ -371,10 +375,11 @@ def test_the_call_takes_each_value_out_under_the_name_its_step_gives_it():
     namespace, calls = exported(script)
     result = namespace["Outer"]()
 
-    assert "\t__ivoryos_result = inner()\n\tx_2 = __ivoryos_result['x']\n\tz = __ivoryos_result['z']\n" in compiled["script"]
+    assert ("\t__ivoryos_result = inner()\n\tx_2 = __ivoryos_result['x']\n\ty = __ivoryos_result['y']"
+            "\n\tz = __ivoryos_result['z']\n") in compiled["script"]
     assert calls[-1] == ("log.write", {"text": 5})
     # it returns what it saves, as any workflow does
-    assert result == {"x_2": 7.0, "z": 7.0}
+    assert result == {"x_2": 7.0, "y": 7.0, "z": 7.0}
 
 
 def test_one_value_renamed_is_taken_out_of_the_call_under_its_new_name():

@@ -223,14 +223,15 @@ class ScriptEditor:
         return self._collect_added_variables(script_list)
 
     def _collect_added_variables(self, script_list):
-        # a reused workflow's own variables stay inside it, as a function's locals do; what it saves comes out,
-        # see _collect_output_variables
         vars_dict = {}
         for action in script_list:
             if action["instrument"] == "variable":
                 vars_dict[action["action"]] = action["arg_types"]["statement"]
             elif action["instrument"] == "math_variable":
                 vars_dict[action["action"]] = action["arg_types"]["statement"]
+            # a reused workflow's variables reach the workflow that calls it, as what it saves does
+            if "workflow" in action and isinstance(action["workflow"], list):
+                vars_dict.update(self._collect_added_variables(action["workflow"]))
         return vars_dict
 
     def get_output_variables(self, before_id: int = None):

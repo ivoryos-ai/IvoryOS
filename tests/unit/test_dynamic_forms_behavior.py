@@ -98,7 +98,7 @@ def test_create_form_from_action_preserves_arg_order_and_return_fields(app):
 
 
 def test_a_reused_workflows_step_has_a_box_for_each_value_it_hands_back(app):
-    """Filled with the name each value is saved as now: its own, a new one, or none."""
+    """Filled with the name each value is saved as now: a new one, or its own, which an empty box shows."""
     action = {
         "id": 3, "uuid": 30, "instrument": "workflows", "action": "inner",
         "args": {}, "arg_types": {}, "return": ["x_2", ""],
@@ -113,7 +113,8 @@ def test_a_reused_workflows_step_has_a_box_for_each_value_it_hands_back(app):
         legacy = create_form_from_action(dict(action, **{"return": ""}), script=Script(author="tester"), design=True)
 
     assert (form.return_0.label.text, form.return_0.data) == ("Save x as", "x_2")
-    assert (form.return_1.label.text, form.return_1.data) == ("Save y as", "")
+    assert (form.return_1.label.text, form.return_1.data) == ("Save y as", "y")
+    assert form.return_1.render_kw["placeholder"] == "y"
     assert "return" not in form._fields
     # a step saved before the boxes: every value under its own name
     assert (legacy.return_0.data, legacy.return_1.data) == ("x", "y")

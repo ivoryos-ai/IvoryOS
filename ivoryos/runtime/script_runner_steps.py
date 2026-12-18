@@ -18,23 +18,23 @@ from ivoryos.utils.expressions import evaluate
 
 
 class WorkflowScope(dict):
-    """A reused workflow's own values, as a function's locals: its arguments, its variables, what it saves.
+    """A reused workflow's own values: its arguments, the variables it sets and the values it saves.
 
-    A value it hands back also goes out as it is saved, as any step's saved value does: to the sample, or to
-    the scope of the workflow that reuses this one, under the name the step reusing it gives the value. Its
-    other values stay here.
+    Its steps read their names here, so they see the arguments entered in its step, not the calling workflow's
+    values. Each value it sets or saves also goes out as it is set, as it always has: to the sample, or to the
+    scope of the workflow that reuses this one. A saved value goes out under the name the step reusing the
+    workflow gives it, the others under their own names. Its arguments stay here.
     """
 
     def __init__(self, values, outside, names):
         super().__init__(values)
-        # where the workflow is reused, and {name inside: name there} for each value it hands back
+        # where the workflow is reused, and {name inside: name there} for each value its steps save
         self.outside = outside
         self.names = names
 
     def __setitem__(self, name, value):
         super().__setitem__(name, value)
-        if name in self.names:
-            self.outside[self.names[name]] = value
+        self.outside[self.names.get(name, name)] = value
 
     def update(self, *args, **kwargs):
         for name, value in dict(*args, **kwargs).items():
@@ -76,9 +76,9 @@ class ScriptRunnerStepMixin:
         Execute a list of steps for multiple samples, batching where appropriate.
 
         ``arg_contexts`` is given inside a reused workflow: one ``WorkflowScope`` per sample, holding the
-        workflow's arguments, the variables it sets and the values it saves, as a function's locals do. Names
-        are looked up there and variables written there; ``contexts`` stays the sample's own, which each step
-        records, and gets the values the workflow hands back as they are saved.
+        workflow's arguments, the variables it sets and the values it saves. Names are looked up there and
+        variables written there, and what is written there goes on to the sample as it is set; ``contexts``
+        stays the sample's own, which each step records.
         """
         scopes = arg_contexts if arg_contexts is not None else contexts
         for step in steps:
@@ -122,9 +122,9 @@ class ScriptRunnerStepMixin:
                 await self._execute_variable_batched(step, scopes, phase_id=phase_id, step_index=action_id,
                                                      section_name=section_name)
             elif instrument == "workflows":
-                # A reused workflow runs in a scope of its own, as a function does: its variables stay there.
-                # What it hands back reaches the sample as each of its steps saves it, as any step's saved
-                # value does, under the name its step gives the value.
+                # A reused workflow's steps read their names in a scope of its own: the arguments its step
+                # enters and the values it sets itself. What it sets or saves reaches the sample as it is set,
+                # as any step's value does; a saved value under the name its step gives the value.
                 workflow_steps = validate_and_nest_control_flow(step.get("workflow", []))
                 if workflow_steps:
                     if self.socketio:
