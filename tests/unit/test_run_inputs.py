@@ -146,6 +146,8 @@ ORDER_CASES = {
     "saved above": (steps_of(read(1, "x"), dose(2, "x")), []),
     "saved further down": (steps_of(dose(1, "x"), read(2, "x")), ["x"]),
     "reads itself": (steps_of(math(1, "x", "#x + 1")), ["x"]),
+    # issue 157: a variable set to the #name of the same name was left out of the config table
+    "a variable set to its own #name": (steps_of(variable(1, "x", "#x"), dose(2, "x")), ["x"]),
     "set in a loop body further down": (steps_of(block("repeat", 2, "r", dose(1, "x"), read(2, "x"))), ["x"]),
     "set in a while body it tests": (steps_of(block("while", "#more", "w", read(1, "more"))), ["more"]),
     "repeat count set in its body": (steps_of(block("repeat", "#n", "r", variable(1, "n", 2))), ["n"]),
