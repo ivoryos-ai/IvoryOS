@@ -1453,7 +1453,11 @@ def create_action_button(script, stype=None, reference=None):
     actions = script.get_script(stype)
     buttons = []
     editor = ScriptEditor(script)
-    for index, (action, (depth, block, misplaced)) in enumerate(zip(actions, _nesting(actions))):
+    nesting = _nesting(actions)
+    # the rail colours tell a block from the one it sits in; with no block inside another the
+    # indent alone shows which rows go together, so the rows stay plain
+    stacked = any(depth and block is not None for depth, block, _ in nesting)
+    for index, (action, (depth, block, misplaced)) in enumerate(zip(actions, nesting)):
         button = _action_button(action, variables, reference)
         if action.get("instrument") == "workflows" and isinstance(action.get("workflow"), list):
             # values it hands back under names that already have one here: it replaces them, as x = f() does
@@ -1463,6 +1467,7 @@ def create_action_button(script, stype=None, reference=None):
         button["notes"] = editor.reuse_notes(action)
         button["depth"] = depth
         button["block"] = block
+        button["rail"] = block if stacked else None
         button["structure_issue"] = misplaced
         buttons.append(button)
     return buttons
