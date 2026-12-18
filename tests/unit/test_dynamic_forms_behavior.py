@@ -419,6 +419,28 @@ def test_create_action_button_gives_each_block_its_own_number():
     assert [button["depth"] for button in buttons] == [0, 1, 2, 1, 1, 0, 0, 1, 0, 0]
     # b is back in the while once the repeat inside it ends; the if after it is a new block
     assert [button["block"] for button in buttons] == [0, 1, None, 1, None, 0, 2, None, 2, 2]
+    # a block sits inside another, so every block's rows are coloured, the if after them too
+    assert [button["rail"] for button in buttons] == [0, 1, None, 1, None, 0, 2, None, 2, 2]
+
+
+def test_create_action_button_leaves_blocks_plain_when_none_sits_inside_another():
+    script = Script(author="tester")
+    script.script_dict["script"] = [
+        _step(1, "if", "if", 1, "x > 1"),
+        _step(2, "variable", "a", 2, 1),
+        _step(3, "if", "else", 1),
+        _step(4, "if", "endif", 1),
+        _step(5, "repeat", "repeat", 3, 2),
+        _step(6, "variable", "b", 4, 1),
+        _step(7, "repeat", "endrepeat", 3),
+    ]
+
+    buttons = create_action_button(script)
+
+    # still indented and numbered, but side by side the blocks need no colour to tell apart
+    assert [button["depth"] for button in buttons] == [0, 1, 0, 0, 0, 1, 0]
+    assert [button["block"] for button in buttons] == [0, None, 0, 0, 1, None, 1]
+    assert [button["rail"] for button in buttons] == [None] * 7
 
 
 def test_create_action_button_depth_never_goes_negative_for_steps_out_of_order():

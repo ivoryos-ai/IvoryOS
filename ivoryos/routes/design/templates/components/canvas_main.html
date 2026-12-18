@@ -56,8 +56,9 @@
         {% set notes = button.get('notes') or [] %}
         {% set marked = issues + notes %}
         {# steps inside an if/while/repeat block are indented one level per block they sit in,
-           and the rows of one block (if, else, endif) share a rail colour #}
-        {% set rail = '' if button.get('block') is none else 'block-rail block-rail-' ~ (button['block'] % 6) %}
+           and the rows of one block (if, else, endif) share a rail colour. No rail is set while
+           no block sits inside another: the indent is enough to tell the blocks apart #}
+        {% set rail = '' if button.get('rail') is none else 'block-rail block-rail-' ~ (button['rail'] % 6) %}
         <li id="{{ button['id'] }}" style="list-style-type: none; margin-left: {{ (button.get('depth') or 0) * 1.5 }}rem;" class="d-flex align-items-center mb-1">
             <span class="line-number d-none">{{ button['id'] }}.</span>
             {# Always rendered so the step labels stay aligned whether or not a step is flagged.
