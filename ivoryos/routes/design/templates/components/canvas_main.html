@@ -52,6 +52,9 @@
         {% set issues = (button.get('issues') or [])
                         + ([{'severity': 'error', 'message': button['structure_issue']}] if button.get('structure_issue') else []) %}
         {% set blocking = issues | selectattr('severity', 'equalto', 'error') | list %}
+        {# informative only: a called workflow that already holds a copy of this one #}
+        {% set notes = button.get('notes') or [] %}
+        {% set marked = issues + notes %}
         {# steps inside an if/while/repeat block are indented one level per block they sit in,
            and the rows of one block (if, else, endif) share a rail colour #}
         {% set rail = '' if button.get('block') is none else 'block-rail block-rail-' ~ (button['block'] % 6) %}
@@ -61,16 +64,16 @@
                A plain span, not a button: the list is a jQuery UI sortable, which calls
                preventDefault on mousedown, so anything here that needs focus or a click
                would never fire. #}
-            <span class="step-issue-marker me-1 {{ '' if issues else 'invisible' }}"
-                  {% if issues %}
+            <span class="step-issue-marker me-1 {{ '' if marked else 'invisible' }}"
+                  {% if marked %}
                   data-bs-toggle="tooltip" data-bs-placement="bottom"
                   data-bs-custom-class="step-issue-tooltip"
                   role="img"
-                  aria-label="{{ issues | length }} problem{{ 's' if issues | length != 1 }} with this step"
-                  title="{% for issue in issues %}{{ '- ' if issues | length > 1 }}{{ issue.message }}
+                  aria-label="{% if issues %}{{ issues | length }} problem{{ 's' if issues | length != 1 }} with this step{% else %}A note about this step{% endif %}"
+                  title="{% for issue in marked %}{{ '- ' if marked | length > 1 }}{{ issue.message }}
 {% endfor %}"
                   {% endif %}>
-                <span class="bi {{ 'bi-exclamation-octagon-fill text-danger' if blocking else 'bi-exclamation-triangle-fill text-warning' }}"></span>
+                <span class="bi {{ 'bi-exclamation-octagon-fill text-danger' if blocking else ('bi-exclamation-triangle-fill text-warning' if issues else 'bi-info-circle-fill step-note-icon') }}"></span>
             </span>
             <a href="#" onclick="editAction('{{ button['uuid'] }}'); return false;" type="button"
                aria-label="{{ button['label'] }}"

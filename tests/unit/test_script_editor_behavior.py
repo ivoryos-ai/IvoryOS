@@ -178,3 +178,67 @@ def test_block_order_problem_only_counts_blocks_the_move_puts_out_of_order():
     assert ScriptEditor.block_order_problem(fixed, before=before) is None
     assert ScriptEditor.block_order_problem(breaks_block_2, before=before) == (
         "An endif can't come before its own if.")
+
+
+def _calls(name, steps):
+    """A step that calls the workflow ``name``, holding a copy of its steps."""
+    return {"instrument": "workflows", "action": name, "args": {}, "return": "", "workflow": steps}
+
+
+def _dose():
+    return {"instrument": "deck.sdl", "action": "dose_solid", "args": {}, "return": ""}
+
+
+def _workflows_calling_each_other(rounds):
+    """workflow_1 and workflow_2 each re-added to the other ``rounds`` times, newest last."""
+    workflow_1 = [_dose()]
+    workflow_2 = [_dose(), _calls("workflow_1", workflow_1)]
+    for _ in range(rounds - 1):
+        workflow_1 = [_dose(), _calls("workflow_2", workflow_2)]
+        workflow_2 = [_dose(), _calls("workflow_1", workflow_1)]
+    return workflow_1, workflow_2
+
+
+def test_count_copies_of_finds_a_workflow_at_any_depth():
+    _, workflow_2 = _workflows_calling_each_other(rounds=3)
+    called = workflow_2[1]
+
+    # workflow_2 -> workflow_1 -> workflow_2 -> workflow_1 -> workflow_2 -> workflow_1
+    assert ScriptEditor.count_copies_of(called["workflow"], "workflow_2") == 2
+    assert ScriptEditor.count_copies_of(called["workflow"], "workflow_1") == 2
+    assert ScriptEditor.count_copies_of([_dose()], "workflow_2") == 0
+    assert ScriptEditor.count_copies_of(None, "workflow_2") == 0
+
+
+def test_reuse_notes_say_when_a_called_workflow_already_uses_this_one():
+    _, workflow_2 = _workflows_calling_each_other(rounds=2)
+    script = Script(name="workflow_2", author="tester")
+
+    notes = ScriptEditor(script).reuse_notes(workflow_2[1])
+
+    assert notes == [{
+        "severity": "info",
+        "message": "workflow_1 already uses an earlier version of this workflow (workflow_2), "
+                   "so those steps run again inside it.",
+    }]
+
+
+def test_reuse_notes_count_every_earlier_version():
+    _, workflow_2 = _workflows_calling_each_other(rounds=3)
+    script = Script(name="workflow_2", author="tester")
+
+    [note] = ScriptEditor(script).reuse_notes(workflow_2[1])
+
+    assert "already uses 2 earlier versions of this workflow" in note["message"]
+
+
+def test_reuse_notes_are_empty_when_nothing_is_reused():
+    _, workflow_2 = _workflows_calling_each_other(rounds=1)
+
+    # workflow_1 was added before it used workflow_2, so its copy holds no workflow_2
+    assert ScriptEditor(Script(name="workflow_2", author="tester")).reuse_notes(workflow_2[1]) == []
+    # a draft that has no name yet cannot be inside anything
+    _, reused = _workflows_calling_each_other(rounds=2)
+    assert ScriptEditor(Script(author="tester")).reuse_notes(reused[1]) == []
+    # only steps that call a workflow get a note
+    assert ScriptEditor(Script(name="workflow_2", author="tester")).reuse_notes(_dose()) == []

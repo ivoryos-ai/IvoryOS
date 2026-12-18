@@ -98,7 +98,10 @@ value replaces that value, as `x = f()` does in Python. The step has a **Save â€
 saved value, filled with the name the workflow saves it under: when that name already has a value,
 the step's `â†’` name turns amber and its box says so. Rename it to keep both, such as `mass_1` and
 `mass_2` when the same workflow adds two solids. An empty box saves the value under its own name.
-Variables keep their own names. **More** also has **Import Python**, to turn a
+Variables keep their own names. The step keeps a copy of that workflow as it was when you added it,
+so later changes to it are not picked up until you add it again. Two workflows can use each other:
+each then holds an earlier copy of the other, and an information icon beside the step says that
+those earlier steps run again inside it. **More** also has **Import Python**, to turn a
 Python function into a workflow, and **Disable editing**, after which the workflow can only be
 saved under a new name.
 

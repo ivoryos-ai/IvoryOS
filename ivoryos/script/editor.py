@@ -244,6 +244,42 @@ class ScriptEditor:
         # a reused workflow's saved values included: they are what it hands back
         return {name: "function_output" for name in saved_names(script_list)}
 
+    @staticmethod
+    def count_copies_of(steps, workflow_name):
+        """How many copies of the workflow ``workflow_name`` the steps hold, at any depth.
+
+        A step that calls a workflow keeps a copy of that workflow's steps as they were
+        when it was added. When two workflows call each other, each copy holds an earlier
+        copy of the other, so a workflow can turn up inside a workflow it calls.
+        """
+        count = 0
+        pending = list(steps or [])
+        while pending:
+            step = pending.pop()
+            if not isinstance(step, dict) or step.get("instrument") != "workflows":
+                continue
+            if step.get("action") == workflow_name:
+                count += 1
+            pending.extend(step.get("workflow") or [])
+        return count
+
+    def reuse_notes(self, action):
+        """Notes for a step that calls a workflow whose copy already uses this workflow.
+
+        Not a problem: the copies end, since each one was taken before the other workflow
+        called back. Those earlier steps still run again, which the canvas does not show.
+        """
+        name = self.script.name
+        if not name or not isinstance(action, dict) or action.get("instrument") != "workflows":
+            return []
+        copies = self.count_copies_of(action.get("workflow"), name)
+        if not copies:
+            return []
+        earlier = "an earlier version" if copies == 1 else f"{copies} earlier versions"
+        return [{"severity": "info",
+                 "message": f"{action.get('action')} already uses {earlier} of this workflow "
+                            f"({name}), so those steps run again inside it."}]
+
     def get_variables(self, before_id: int = None):
         output_variables: Dict[str, str] = self.get_output_variables(before_id=before_id)
         added_variables = self.get_added_variables(before_id=before_id)

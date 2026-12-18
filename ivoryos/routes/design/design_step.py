@@ -40,7 +40,8 @@ def get_step(uuid: int):
                                action=action,
                                forms=forms,
                                script=script,
-                               issues=check_action(action, current_reference()))
+                               issues=check_action(action, current_reference()),
+                               notes=ScriptEditor(script).reuse_notes(action))
 
 
 

@@ -315,6 +315,53 @@ def test_step_edit_form_explains_why_the_step_no_longer_matches(auth, test_deck)
     assert 'no longer takes &#39;dropped_arg&#39;' in body
 
 
+def _post_workflow_2_calling_workflow_1_that_uses_it(auth):
+    """A draft of workflow_2 whose workflow_1 step holds an earlier copy of workflow_2."""
+    earlier_workflow_2 = [{'instrument': 'deck.dummy', 'action': 'int_method', 'args': {'arg': 1},
+                           'return': '', 'arg_types': {'arg': 'int'}}]
+    script = Script(name='workflow_2', author='testuser')
+    ScriptEditor(script).add_action({
+        'instrument': 'workflows',
+        'action': 'workflow_1',
+        'args': {},
+        'return': '',
+        'arg_types': {},
+        'workflow': [{'instrument': 'workflows', 'action': 'workflow_2', 'args': {}, 'return': '',
+                      'workflow': earlier_workflow_2}],
+    })
+    with auth.application.app_context():
+        # both still registered, so the deck check has nothing to say about the step
+        db.session.add(Script(name='workflow_1', author='testuser', registered=True))
+        db.session.add(Script(name='workflow_2', author='testuser', registered=True))
+        db.session.commit()
+        post_script_for_user('testuser', script, draft_id=session_draft_id(auth))
+        return get_script_for_user('testuser', session_draft_id(auth)).script_dict['script'][0]['uuid']
+
+
+def test_canvas_notes_a_called_workflow_that_already_uses_this_one(auth, test_deck):
+    _post_workflow_2_calling_workflow_1_that_uses_it(auth)
+
+    response = auth.post('/ivoryos/draft/steps/order', data={'order': '1'})
+    body = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert 'bi-info-circle-fill step-note-icon' in body
+    assert 'workflow_1 already uses an earlier version of this workflow (workflow_2)' in body
+    # informative, not a mismatch with the deck
+    assert 'deck-compatibility-banner' not in body
+
+
+def test_step_edit_form_notes_a_called_workflow_that_already_uses_this_one(auth, test_deck):
+    uuid = _post_workflow_2_calling_workflow_1_that_uses_it(auth)
+
+    response = auth.get(f'/ivoryos/draft/steps/{uuid}')
+    body = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert 'workflow_1 already uses an earlier version of this workflow (workflow_2)' in body
+    assert 'Step may not run as designed' not in body
+
+
 def test_a_deck_name_alone_is_not_flagged(auth, test_deck):
     """Only the steps say whether a workflow fits: a deck keeps its name when its methods change."""
     from ivoryos.runtime.state import global_state

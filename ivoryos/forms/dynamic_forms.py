@@ -1452,12 +1452,15 @@ def create_action_button(script, stype=None, reference=None):
         reference = current_reference()
     actions = script.get_script(stype)
     buttons = []
+    editor = ScriptEditor(script)
     for index, (action, (depth, block, misplaced)) in enumerate(zip(actions, _nesting(actions))):
         button = _action_button(action, variables, reference)
         if action.get("instrument") == "workflows" and isinstance(action.get("workflow"), list):
             # values it hands back under names that already have one here: it replaces them, as x = f() does
             before = names_before(actions, index)
             button["replaces"] = [outside for _, outside in workflow_outputs(action) if outside in before]
+        # informative only, so kept apart from the issues the deck banner counts
+        button["notes"] = editor.reuse_notes(action)
         button["depth"] = depth
         button["block"] = block
         button["structure_issue"] = misplaced
