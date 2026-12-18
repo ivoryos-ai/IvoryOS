@@ -10,11 +10,35 @@ from ivoryos.utils.enums import setter_annotation, to_members
 from ivoryos.runtime.runner_runtime import HumanInterventionRequired, ensure_deck, global_state, pause
 from ivoryos.models import WorkflowStep, db
 from ivoryos.parsers.structured_types import substitute_variables, to_containers
-from ivoryos.parsers.returns import store_return_value
+from ivoryos.parsers.returns import store_return_value, workflow_outputs
 from ivoryos.parsers.serialize import sanitize_for_json
 from ivoryos.utils.compat import to_thread
 from ivoryos.utils.decorators import BUILDING_BLOCKS
 from ivoryos.utils.expressions import evaluate
+
+
+class WorkflowScope(dict):
+    """A reused workflow's own values: its arguments, the variables it sets and the values it saves.
+
+    Its steps read their names here, so they see the arguments entered in its step, not the calling workflow's
+    values. Each value it sets or saves also goes out as it is set, as it always has: to the sample, or to the
+    scope of the workflow that reuses this one. A saved value goes out under the name the step reusing the
+    workflow gives it, the others under their own names. Its arguments stay here.
+    """
+
+    def __init__(self, values, outside, names):
+        super().__init__(values)
+        # where the workflow is reused, and {name inside: name there} for each value its steps save
+        self.outside = outside
+        self.names = names
+
+    def __setitem__(self, name, value):
+        super().__setitem__(name, value)
+        self.outside[self.names.get(name, name)] = value
+
+    def update(self, *args, **kwargs):
+        for name, value in dict(*args, **kwargs).items():
+            self[name] = value
 
 
 class ScriptRunnerStepMixin:
@@ -50,7 +74,13 @@ class ScriptRunnerStepMixin:
     async def _execute_steps_batched(self, steps: List[Dict], contexts: List[Dict[str, Any]], phase_id, section_name, arg_contexts:List[Dict[str, Any]] = None):
         """
         Execute a list of steps for multiple samples, batching where appropriate.
+
+        ``arg_contexts`` is given inside a reused workflow: one ``WorkflowScope`` per sample, holding the
+        workflow's arguments, the variables it sets and the values it saves. Names are looked up there and
+        variables written there, and what is written there goes on to the sample as it is set; ``contexts``
+        stays the sample's own, which each step records.
         """
+        scopes = arg_contexts if arg_contexts is not None else contexts
         for step in steps:
             if self._halted():
                 break
@@ -75,46 +105,35 @@ class ScriptRunnerStepMixin:
                 self._emit_progress()
             if instrument == "if" and action == "if":
                 await self._execute_if_batched(step, contexts, phase_id=phase_id, step_index=action_id,
-                                               section_name=section_name)
+                                               section_name=section_name, arg_contexts=arg_contexts)
             elif instrument == "repeat" and action == "repeat":
                 await self._execute_repeat_batched(step, contexts, phase_id=phase_id, step_index=action_id,
-                                                   section_name=section_name)
+                                                   section_name=section_name, arg_contexts=arg_contexts)
             elif instrument == "while" and action == "while":
                 await self._execute_while_batched(step, contexts, phase_id=phase_id, step_index=action_id,
-                                                  section_name=section_name)
+                                                  section_name=section_name, arg_contexts=arg_contexts)
             elif instrument == "variable":
-                await self._execute_variable_batched(step, contexts, phase_id=phase_id, step_index=action_id,
+                await self._execute_variable_batched(step, scopes, phase_id=phase_id, step_index=action_id,
                                                      section_name=section_name)
-                # print("Variable executed", "current context", contexts)
             elif instrument == "math_variable":
-                await self._execute_variable_batched(step, contexts, phase_id=phase_id, step_index=action_id,
+                await self._execute_variable_batched(step, scopes, phase_id=phase_id, step_index=action_id,
                                                      section_name=section_name)
             elif instrument == "input":
-                await self._execute_variable_batched(step, contexts, phase_id=phase_id, step_index=action_id,
+                await self._execute_variable_batched(step, scopes, phase_id=phase_id, step_index=action_id,
                                                      section_name=section_name)
             elif instrument == "workflows":
-                # Recursively logic for nested workflows
-                # print(step.get("workflow", []))
+                # A reused workflow's steps read their names in a scope of its own: the arguments its step
+                # enters and the values it sets itself. What it sets or saves reaches the sample as it is set,
+                # as any step's value does; a saved value under the name its step gives the value.
                 workflow_steps = validate_and_nest_control_flow(step.get("workflow", []))
                 if workflow_steps:
                     if self.socketio:
                         self.socketio.emit('log', {'message': f"Entering workflow: {action} with args: {step.get('args', {})}"})
-                    
-                    # Inject parameters into context
-                    
-                    # For batched contexts:
-                    workflow_contexts = []
-                    for context in contexts:
-                        substituted_args =  self._substitute_params( step.get("args", {}), context)
-                        # args = step.get("args", {})
-                        # for key, value in args.items():
-                        #      if isinstance(value, str) and value.startswith("#"):
-                        #          context[key] = context.get(value[1:])
-                        #      else:
-                        #          context[key] = value
-                        workflow_contexts.append(substituted_args)
-                        # print("context", context)
-                        # print("substituted_args", substituted_args)
+
+                    # its arguments, read where the step is: inside another reused workflow, from that one's scope
+                    names = dict(workflow_outputs(step))
+                    workflow_contexts = [WorkflowScope(self._substitute_params(step.get("args", {}), scope), scope, names)
+                                         for scope in scopes]
                     if step.get("batch_action", False):
                         self._emit_batch_progress(contexts[0], shared=len(contexts) > 1)
                         before = dict(contexts[0])
@@ -148,7 +167,7 @@ class ScriptRunnerStepMixin:
                         aggregated_args = {}
                         
                         # Initialize based on first context substitution to get keys
-                        first_args = self._substitute_params(step["args"], contexts[0])
+                        first_args = self._substitute_params(step["args"], scopes[0])
                         
                         # Identify keys to consolidate
                         # Must be in consolidate_keys AND be a list type (user requirement)
@@ -166,7 +185,7 @@ class ScriptRunnerStepMixin:
                                  aggregated_args[key] = val # For non-consolidated args, keep first value
 
                         # Iterate all contexts to collect lists
-                        for ctx in contexts:
+                        for ctx in scopes:
                             sub_args = self._substitute_params(step["args"], ctx)
                             for key in target_keys:
                                 if key in sub_args:
@@ -187,7 +206,7 @@ class ScriptRunnerStepMixin:
 
                 else:
                     # Execute for each sample
-                    if arg_contexts:
+                    if arg_contexts is not None:
                         for context, arg_context in zip(contexts, arg_contexts):
                             self._emit_batch_progress(context)
                             await self._execute_action(step, context, arg_contexts=arg_context, phase_id=phase_id, step_index=action_id,
@@ -201,39 +220,52 @@ class ScriptRunnerStepMixin:
 
 
 
-    async def _execute_if_batched(self, step: Dict, contexts: List[Dict[str, Any]], phase_id, step_index, section_name):
+    @staticmethod
+    def _scopes_of(contexts, arg_contexts, keep):
+        """The samples whose index is in ``keep``, with their reused workflow's scopes when there are any."""
+        kept = [contexts[i] for i in keep]
+        return kept, (None if arg_contexts is None else [arg_contexts[i] for i in keep])
+
+    async def _execute_if_batched(self, step: Dict, contexts: List[Dict[str, Any]], phase_id, step_index, section_name,
+                                  arg_contexts=None):
         """Execute if/else block for multiple samples.
 
         Samples are grouped by their condition result and each branch runs once for its
         group, so a shared step inside a branch runs once rather than once per sample.
+        Inside a reused workflow the condition reads the workflow's scope, ``arg_contexts``.
         """
-        if_contexts, else_contexts = [], []
-        for context in contexts:
-            condition = self._evaluate_condition(step["args"]["statement"], context)
+        scopes = arg_contexts if arg_contexts is not None else contexts
+        taken = []
+        for scope in scopes:
+            condition = self._evaluate_condition(step["args"]["statement"], scope)
             if self.logger:
                 self.logger.info(f"Evaluating if {step['args']['statement']}: {condition}")
-            (if_contexts if condition else else_contexts).append(context)
-        if if_contexts:
-            await self._execute_steps_batched(step["if_block"], if_contexts, phase_id=phase_id, section_name=section_name)
-        if else_contexts:
-            await self._execute_steps_batched(step["else_block"], else_contexts, phase_id=phase_id, section_name=section_name)
+            taken.append(bool(condition))
+        for block, branch in (("if_block", True), ("else_block", False)):
+            group = [i for i, took in enumerate(taken) if took == branch]
+            if group:
+                group_contexts, group_scopes = self._scopes_of(contexts, arg_contexts, group)
+                await self._execute_steps_batched(step[block], group_contexts, phase_id=phase_id,
+                                                  section_name=section_name, arg_contexts=group_scopes)
 
 
-    async def _execute_repeat_batched(self, step: Dict, contexts: List[Dict[str, Any]], phase_id, step_index, section_name):
+    async def _execute_repeat_batched(self, step: Dict, contexts: List[Dict[str, Any]], phase_id, step_index, section_name,
+                                      arg_contexts=None):
         """Execute repeat block for multiple samples.
 
         The whole batch advances through the iterations together, as if the body were
         written out N times: shared steps run once per iteration, per-sample steps once
         per sample. When the count comes from a variable that differs between samples,
         a sample sits out once its own count is reached and the rest carry on as a
-        smaller batch.
+        smaller batch. Inside a reused workflow the count is read from its scope, ``arg_contexts``.
         """
+        scopes = arg_contexts if arg_contexts is not None else contexts
         times = step["args"].get("statement", 1)
         if times in (None, ""):
             # older drafts saved a blank repeat count as None
             times = 1
         if isinstance(times, str) and times.startswith("#"):
-            counts = [int(context.get(times[1:])) for context in contexts]
+            counts = [int(scope.get(times[1:])) for scope in scopes]
         else:
             counts = [int(times)] * len(contexts)
         total = max(counts, default=0)
@@ -242,8 +274,10 @@ class ScriptRunnerStepMixin:
         for i in range(total):
             if self._halted():
                 break
-            active = [context for context, count in zip(contexts, counts) if i < count]
-            await self._execute_steps_batched(step["repeat_block"], active, phase_id=phase_id, section_name=section_name)
+            active, active_scopes = self._scopes_of(contexts, arg_contexts,
+                                                    [j for j, count in enumerate(counts) if i < count])
+            await self._execute_steps_batched(step["repeat_block"], active, phase_id=phase_id, section_name=section_name,
+                                              arg_contexts=active_scopes)
 
     def _warn_overwritten_returns(self, steps: List[Dict], times: int):
         """Warn that return values saved inside a repeat only keep the last iteration."""
@@ -254,6 +288,10 @@ class ScriptRunnerStepMixin:
         def collect(block):
             for inner in block:
                 if inner.get("disabled", False):
+                    continue
+                if isinstance(inner.get("workflow"), list):
+                    # a reused workflow's step saves what it hands back
+                    names.extend(outside for _, outside in workflow_outputs(inner))
                     continue
                 saved = inner.get("return")
                 names.extend(name for name in (saved if isinstance(saved, list) else [saved]) if name)
@@ -297,30 +335,37 @@ class ScriptRunnerStepMixin:
             context.update(written)
 
 
-    async def _execute_while_batched(self, step: Dict, contexts: List[Dict[str, Any]], phase_id, step_index, section_name):
-        """Execute while block for multiple samples."""
+    async def _execute_while_batched(self, step: Dict, contexts: List[Dict[str, Any]], phase_id, step_index, section_name,
+                                     arg_contexts=None):
+        """Execute while block for multiple samples.
+
+        Inside a reused workflow the condition reads, and ``while_index`` goes to, its scope, ``arg_contexts``.
+        """
         max_iterations = step["args"].get("max_iterations", 1000)
-        active_contexts = contexts.copy()
+        scopes = arg_contexts if arg_contexts is not None else contexts
+        active = list(range(len(contexts)))
         iteration = 0
 
-        while active_contexts and not self._halted():
+        while active and not self._halted():
             # Filter contexts that still meet the condition
             still_active = []
 
-            for context in active_contexts:
-                condition = self._evaluate_condition(step["args"]["statement"], context)
+            for i in active:
+                condition = self._evaluate_condition(step["args"]["statement"], scopes[i])
                 if self.logger:
                     self.logger.info(f"Evaluating while {step['args']['statement']}: {condition}")
                 if condition:
-                    context["while_index"] = iteration
-                    still_active.append(context)
+                    scopes[i]["while_index"] = iteration
+                    still_active.append(i)
 
             if not still_active:
                 break
 
             # Execute for contexts that are still active
-            await self._execute_steps_batched(step["while_block"], still_active, phase_id=phase_id, section_name=section_name)
-            active_contexts = still_active
+            active_contexts, active_scopes = self._scopes_of(contexts, arg_contexts, still_active)
+            await self._execute_steps_batched(step["while_block"], active_contexts, phase_id=phase_id,
+                                              section_name=section_name, arg_contexts=active_scopes)
+            active = still_active
             iteration += 1
 
         # if iteration >= max_iterations:
@@ -336,7 +381,8 @@ class ScriptRunnerStepMixin:
         def substitute():
             if override_args is not None:
                 return override_args
-            if arg_contexts:
+            if arg_contexts is not None:
+                # a reused workflow's scope, even an empty one: one without arguments reads nothing from outside
                 # If arg_contexts is a list, use the first element for substitution
                 if isinstance(arg_contexts, list):
                     return self._substitute_params(step["args"], arg_contexts[0])
@@ -459,7 +505,8 @@ class ScriptRunnerStepMixin:
                         # Store return value if specified
                 return_var = step.get("return", "")
                 if return_var and result is not None:
-                    store_return_value(context, arg_contexts, return_var, result)
+                    # inside a reused workflow, to its scope, which hands on what the workflow hands back
+                    store_return_value(context if arg_contexts is None else None, arg_contexts, return_var, result)
 
             except HumanInterventionRequired as e:
                 self.logger.warning(f"Human intervention required: {e}")

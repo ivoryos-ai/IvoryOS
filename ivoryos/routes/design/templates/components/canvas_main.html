@@ -135,9 +135,15 @@
                         <span class="step-expr">{{ button['raw_args'] }}</span>
                     {% endif %}
                     {% if button.get('return_target') %}
-                        <span class="step-return" title="Saves result as {{ button['return_target'] }}">
+                        {# a reused workflow's value saved under a name that already has one replaces it #}
+                        {% set replaces = button.get('replaces') or [] %}
+                        <span class="step-return{{ ' step-return-replaces' if replaces }}"
+                              title="Saves result as {{ button['return_target'] }}{% if replaces %}. Replaces the {{ replaces | join(', ') }} set before this step; to keep {{ 'it' if replaces | length == 1 else 'them' }}, open the step and save under another name{% endif %}">
                             <span class="step-return-arrow" aria-hidden="true">&rarr;</span>
                             <span class="step-return-name">{{ button['return_target'] }}</span>
+                            {% if replaces %}
+                                <span class="bi bi-arrow-repeat step-return-replaces-icon" aria-hidden="true"></span>
+                            {% endif %}
                         </span>
                     {% endif %}
                 {% endif %}

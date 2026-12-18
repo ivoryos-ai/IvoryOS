@@ -57,11 +57,16 @@ async function updateCode() {
         const prep = data.code?.prep || "";
         const cleanup = data.code?.cleanup || "";
         const imports = data.code?.imports || "";
+        // the reused workflows, each a function of its own that the steps call
+        const workflows = data.code?.workflows || "";
 
         let finalCode = "";
         if (imports.trim())
             finalCode += imports + "\n\n";
 
+        if (workflows.trim()) {
+            finalCode += "# --- REUSED WORKFLOWS ---\n" + workflows.trim() + "\n\n";
+        }
         if (prep.trim()) {
             finalCode += "# --- PREP CODE ---\n" + prep.trim() + "\n\n";
         }
@@ -397,6 +402,16 @@ function addMethodToDesign(event, form) {
 }
 
 // A step is edited in a pop-up, so the toolbox stays as it was left
+// Under a reused workflow's "Save ... as" box: whether the name typed has a value before the step, which a
+// value saved under it replaces (see edit_action_form.html). An empty box saves under the value's own name,
+// its placeholder.
+document.addEventListener("input", event => {
+    const note = event.target.closest(".input-group")?.nextElementSibling;
+    if (!note || !note.classList.contains("output-replaces")) return;
+    const name = event.target.value.trim() || event.target.placeholder;
+    note.hidden = !JSON.parse(note.dataset.names || "[]").includes(name);
+});
+
 function editAction(uuid) {
     if (window.isSorting) {
         return;

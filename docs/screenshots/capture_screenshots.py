@@ -782,6 +782,7 @@ def designer(cap):
         Note([".mode-toggle[data-mode='single']", ".mode-toggle[data-mode='batch']"], 2, "Single or batch",
              side="l", dy=150),
         Note(["#copy-code", "#download-code"], 3, "Copy or download", side="l"),
+        Note("#codePanelSizeButton", 4, "Fill the canvas", "Or drag the left edge", side="b", gap=14, dx=-50),
     ])
     page.locator("#showPythonCodeSwitch").uncheck()
     page.wait_for_timeout(500)
